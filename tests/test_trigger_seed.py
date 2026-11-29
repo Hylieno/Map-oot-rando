@@ -560,7 +560,7 @@ class TriggerSeedTests(unittest.TestCase):
         from oot_rando.game.tracking_metadata import GAMEDATA
         from oot_rando.patching.ap_mailbox import ainb_to_binary
         from oot_rando.patching.randomize_kokiri import RESTBL
-        from oot_rando.patching.repeatable_adapter import EVENT_MEMBER, EVENT_PACK, LARGE_GET_TYPE
+        from oot_rando.patching.repeatable_adapter import ACTOR_DROP_TYPE, EVENT_MEMBER, EVENT_PACK, LARGE_GET_TYPE
         from oot_rando.patching.soul_adapter import RSDB_FILES, murmur3
         from oot_rando.randomizer.artifact import read_artifact
 
@@ -659,6 +659,58 @@ class TriggerSeedTests(unittest.TestCase):
         self.assertFalse(prepare_world_pickup_resources(stock_tracking, maps, stock_raw.__getitem__)[2])
         stock_raw[first_map] = byml({'Actors': [bush, bush]})
         self.assertFalse(prepare_world_pickup_resources(stock_tracking, maps, stock_raw.__getitem__)[2])
+
+        pot = 'Obj_Pot_A_03'
+        blue = 'Obj_Rupee_Blue'
+        pot_ids = (10493525405478862270, 2045413023280716382)
+        pot_checks = {f'DodongoCavern#pots#{key}': {'collection': None, 'logic': 'junk', 'actor': blue}
+                      for key in pot_ids}
+        pot_map = 'Banc/DodongoCavern/DodongoCavern_Dynamic.bcett.byml.zs'
+        pot_path = f'Pack/Actor/{pot}.pack.zs'
+        drop_path = 'Component/DropParam/Pot.bgyml'
+        heart_table = 'Drop/DropTable/Heart.bgyml'
+        sub_table = 'Drop/DropSubTable/Heart.bgyml'
+        heart_drop = {'DropActorName': 'Work/Actor/Obj_Heart.engine__actor__ActorParam.gyml',
+                      'Type': codec.U32(ACTOR_DROP_TYPE), 'DropProbability': 67}
+        drops = {'Drop__DropTable': 'DropTable_Obj_Heart', 'Drop__DropActor': blue,
+                 'DefaultDungeonRoomIndex': 5}
+        pots = [{'Gyaml': pot, 'Hash': codec.U64(key), 'Dynamic': drops} for key in pot_ids]
+        pot_pack = {f'Actor/{pot}.engine__actor__ActorParam.bgyml': byml({'Components': {'DropRef': '?' + drop_path}}),
+                    drop_path: byml({'DropTableResourceList': ['?' + heart_table]}),
+                    heart_table: byml({'DropTableName': 'DropTable_Obj_Heart', 'SubTableList': ['?' + sub_table]}),
+                    sub_table: byml({'Items': [heart_drop]}), 'AI/Pot.root.ainb': b'original pot behavior'}
+        blue_pack = sarc(raw['Pack/Actor/Obj_Heart.pack.zs'])
+        blue_pack[f'Actor/{blue}.engine__actor__ActorParam.bgyml'] = blue_pack.pop(
+            'Actor/Obj_Heart.engine__actor__ActorParam.bgyml')
+        pot_raw = {**raw, pot_map: byml({'Actors': pots}), pot_path: codec.build_sarc(pot_pack),
+                   f'Pack/Actor/{blue}.pack.zs': codec.build_sarc(blue_pack)}
+        for path in RSDB_FILES.values():
+            pot_raw[path] = byml([*codec.load(raw[path])['root'], {'__RowId': pot}, {'__RowId': blue}])
+        changed, templates, flags, _ = prepare_world_pickup_resources(
+            {'checks': pot_checks}, (pot_map,), pot_raw.__getitem__)
+        self.assertEqual(flags, {ident: trigger_flag_name(ident) for ident in pot_checks})
+        self.assertEqual(len(templates), 6)
+        placements = codec.load(changed[pot_map])['root']['Actors']
+        for ident, placement in zip(pot_checks, placements):
+            alias = placement['Gyaml']
+            self.assertEqual(placement['Dynamic']['Drop__DropTable'], drops['Drop__DropTable'])
+            self.assertEqual(placement['Dynamic']['DefaultDungeonRoomIndex'], 5)
+            clone = sarc(changed[f'Pack/Actor/{alias}.pack.zs'])
+            self.assertEqual(clone['AI/Pot.root.ainb'], pot_pack['AI/Pot.root.ainb'])
+            aliased_drop, = (codec.load(value)['root']['Items'][0] for path, value in clone.items()
+                             if path.startswith(f'Drop/DropSubTable/{alias}_'))
+            heart_actor = Path(aliased_drop['DropActorName']).name.split('.')[0]
+            self.assertEqual(aliased_drop, {**heart_drop, 'DropActorName':
+                                           f'Work/Actor/{heart_actor}.engine__actor__ActorParam.gyml'})
+            for reward_alias in (heart_actor, placement['Dynamic']['Drop__DropActor']):
+                reward_pack = sarc(changed[f'Pack/Actor/{reward_alias}.pack.zs'])
+                event = ainb.AINB.from_binary(reward_pack[f'AI/{reward_alias}.event.root.ainb']).as_dict()
+                setter = next(node for node in event['Nodes'] if node['Name'] == 'OneShotSetNonStructGameDataBool')
+                self.assertEqual(setter['Parameters']['Inputs']['String'][0]['Default Value'], flags[ident])
+        pot_pack[sub_table] = byml({'Items': [{**heart_drop, 'DropActorName': 'different actor'}]})
+        pot_raw[pot_path] = codec.build_sarc(pot_pack)
+        self.assertEqual(prepare_world_pickup_resources({'checks': pot_checks}, (pot_map,), pot_raw.__getitem__),
+                         ({}, {}, {}, {}))
 
         key_ident = 'ap#Hideout 1 Torch Jail Gerudo Key'
         key_actor = 'Obj_Dungeon_SmallKey_GerudoFortress_01'

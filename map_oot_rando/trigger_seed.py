@@ -13,6 +13,10 @@ import shutil
 
 
 SEED_BACKUP = 'map-oot-rando-backup'
+DODONGO_HEART_TABLE_POTS = {
+    'DodongoCavern#pots#10493525405478862270',
+    'DodongoCavern#pots#2045413023280716382',
+}
 
 
 def trigger_flag_name(ident):
@@ -389,6 +393,54 @@ def clone_shop_shelf(pack, actor, alias, flag, components):
     return clone, members
 
 
+def clone_heart_table_pot(pack, components, alias, heart_alias):
+    """Clone one pot's named heart table, preserving the original loot rules."""
+    from oot_rando.formats import byml_codec as codec
+    from oot_rando.game.item_forms import pack_path
+    from oot_rando.patching.repeatable_adapter import ACTOR_DROP_TYPE
+
+    drop_ref = components.get('DropRef')
+    drop_path = pack_path(drop_ref) if isinstance(drop_ref, str) else None
+    if drop_path not in pack:
+        return None
+    drop = codec.load(pack[drop_path])
+    refs = drop['root'].get('DropTableResourceList', ())
+    tables = [(i, codec.load(pack[path])) for i, ref in enumerate(refs)
+              if (path := pack_path(ref)) in pack]
+    matches = [(i, table) for i, table in tables if table['root'].get('DropTableName') == 'DropTable_Obj_Heart']
+    if len(tables) != len(refs) or len(matches) != 1:
+        return None
+    index, table = matches[0]
+    sub_refs = table['root'].get('SubTableList', ())
+    if not sub_refs or any(pack_path(ref) not in pack for ref in sub_refs):
+        return None
+    members = {}
+    new_refs = []
+    for number, ref in enumerate(sub_refs):
+        sub = codec.load(pack[pack_path(ref)])
+        items = sub['root'].get('Items', ())
+        if not items or any(item.get('DropActorName') != 'Work/Actor/Obj_Heart.engine__actor__ActorParam.gyml'
+                            or item.get('Type') != ACTOR_DROP_TYPE for item in items):
+            return None
+        for item in items:
+            item['DropActorName'] = f'Work/Actor/{heart_alias}.engine__actor__ActorParam.gyml'
+        new_ref = f'Work/Drop/DropSubTable/{alias}_{number}.game__drop__DropSubTable.gyml'
+        new_refs.append(new_ref)
+        members[pack_path(new_ref)] = codec.dump(sub)
+    table['root']['SubTableList'] = new_refs
+    table_ref = f'Work/Drop/DropTable/{alias}.game__drop__DropTable.gyml'
+    members[pack_path(table_ref)] = codec.dump(table)
+    drop['root']['DropTableResourceList'][index] = table_ref
+    component_path = f'Component/DropParam/{alias}.game__component__DropParam.bgyml'
+    members[component_path] = codec.dump(drop)
+    clone = dict(pack)
+    info = codec.load(clone.pop('Actor/Obj_Pot_A_03.engine__actor__ActorParam.bgyml'))
+    info['root'].setdefault('Components', {})['DropRef'] = '?' + component_path
+    members[f'Actor/{alias}.engine__actor__ActorParam.bgyml'] = codec.dump(info)
+    clone.update(members)
+    return clone, members
+
+
 def prepare_world_pickup_resources(tracking, map_paths, read_raw, *, skulltulas=True):
     """Keep the placement and native reward when adding pickup or sale signals."""
     from oot_rando.formats import byml_codec
@@ -424,6 +476,7 @@ def prepare_world_pickup_resources(tracking, map_paths, read_raw, *, skulltulas=
         return resources, templates, flags, member_sizes
     folders = {ident.partition('#')[0] for ident in checks}
     aliases = {}
+    heart_table_pots = set()
     rejected = set()
     map_edits = {}
     for path in sorted(set(map_paths)):
@@ -454,6 +507,8 @@ def prepare_world_pickup_resources(tracking, map_paths, read_raw, *, skulltulas=
             ident, = matching
             actor = checks[ident]['actor']
             stock_source = stock_drops.get(ident)
+            has_heart_table = (ident in DODONGO_HEART_TABLE_POTS and gyaml == 'Obj_Pot_A_03'
+                               and actor == 'Obj_Rupee_Blue' and dynamic.get('Drop__DropTable') == 'DropTable_Obj_Heart')
             if ident in shops:
                 presence = placement.get('Presence') or {}
                 variants = shop_variants[ident]
@@ -463,9 +518,9 @@ def prepare_world_pickup_resources(tracking, map_paths, read_raw, *, skulltulas=
                     rejected.add(ident)
                     continue
                 variants.append(presence)
-            if stock_source and (ident in seen or not (gyaml or '').startswith(stock_source) or any(
-                    dynamic.get(field) not in (None, '', 'None')
-                    for field in ('Drop__DropTable', 'Drop__DropTableOverWrite'))
+            if stock_source and (ident in seen or not (gyaml or '').startswith(stock_source)
+                    or (not has_heart_table and dynamic.get('Drop__DropTable') not in (None, '', 'None'))
+                    or dynamic.get('Drop__DropTableOverWrite') not in (None, '', 'None')
                     or any(field in dynamic for field in ('Drop__CheckActor', 'Drop__DropActor_Substitute',
                                                            'GetEventName'))):
                 rejected.add(ident)
@@ -485,6 +540,10 @@ def prepare_world_pickup_resources(tracking, map_paths, read_raw, *, skulltulas=
                 raise ValueError(f'Identifiant de ramassage ambigu : {alias}')
             aliases[alias] = (ident, actor)
             edits.append((ident, {'path': ('Actors', index, *field), 'before': original, 'after': alias}))
+            if has_heart_table:
+                heart_table_pots.add(ident)
+                edits.append((ident, {'path': ('Actors', index, 'Gyaml'), 'before': gyaml,
+                                      'after': 'Obj_MapT_' + alias[-16:]}))
         if edits:
             map_edits[path] = (raw, edits)
 
@@ -565,27 +624,13 @@ def prepare_world_pickup_resources(tracking, map_paths, read_raw, *, skulltulas=
         clone[actor_param] = byml_codec.dump(document)
         return clone, (ai, event_param, pouch_param, actor_param)
 
-    applied = set()
-    for alias, (ident, actor) in aliases.items():
-        if not re.fullmatch(r'[A-Za-z0-9_]+', actor):
-            raise ValueError(f'Nom de récompense invalide pour {ident}.')
-        if any(actor not in rows[table] for table in (RSDB_FILES['ActorInfo'], RSDB_FILES['GameActorInfo'])):
-            continue
-        source = f'Pack/Actor/{actor}.pack.zs'
-        if ident in shops:
-            pack, components = load_actor(actor)
-            result = clone_shop_shelf(pack, actor, alias, flags[ident], components)
-        else:
-            result = clone_world_reward(alias, ident, actor)
-        if result is None:
-            continue
+    def register_pack(alias, actor, result):
         clone, members = result
         for member in members:
             member_sizes[member] = (len(clone[member]) + 8191) & ~4095
         path = f'Pack/Actor/{alias}.pack.zs'
         resources[path] = byml_codec.build_sarc(clone)
-        templates[path] = source
-        applied.add(ident)
+        templates[path] = f'Pack/Actor/{actor}.pack.zs'
         for table in tables:
             row = rows[table].get(actor)
             if row is None:
@@ -593,7 +638,40 @@ def prepare_world_pickup_resources(tracking, map_paths, read_raw, *, skulltulas=
                 continue
             if alias in rows[table]:
                 raise ValueError(f'Entrée de récompense déjà présente pour {alias}.')
-            tables[table]['root'].append({**row, '__RowId': alias})
+            cloned_row = {**row, '__RowId': alias}
+            tables[table]['root'].append(cloned_row)
+            rows[table][alias] = cloned_row
+
+    def has_actor_rows(actor):
+        return all(actor in rows[RSDB_FILES[table]] for table in ('ActorInfo', 'GameActorInfo'))
+
+    applied = set()
+    for alias, (ident, actor) in aliases.items():
+        if not re.fullmatch(r'[A-Za-z0-9_]+', actor):
+            raise ValueError(f'Nom de récompense invalide pour {ident}.')
+        if not has_actor_rows(actor):
+            continue
+        if ident in shops:
+            pack, components = load_actor(actor)
+            result = clone_shop_shelf(pack, actor, alias, flags[ident], components)
+        else:
+            result = clone_world_reward(alias, ident, actor)
+        if result is None:
+            continue
+        if ident in heart_table_pots:
+            pot, heart = 'Obj_Pot_A_03', 'Obj_Heart'
+            if not has_actor_rows(pot) or not has_actor_rows(heart):
+                continue
+            pot_alias, heart_alias = ('Obj_MapT_' + alias[-16:], 'Obj_MapH_' + alias[-16:])
+            pack, components = load_actor(pot)
+            pot_pack = clone_heart_table_pot(pack, components, pot_alias, heart_alias)
+            heart_pack = clone_world_reward(heart_alias, ident, heart) if pot_pack else None
+            if pot_pack is None or heart_pack is None:
+                continue
+            register_pack(pot_alias, pot, pot_pack)
+            register_pack(heart_alias, heart, heart_pack)
+        register_pack(alias, actor, result)
+        applied.add(ident)
 
     if not applied:
         return {}, {}, {}, {}

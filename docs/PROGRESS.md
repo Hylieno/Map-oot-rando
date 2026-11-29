@@ -1,5 +1,13 @@
 # Suivi du déclenchement des checks — 28 novembre 2026
 
+La préparation des deux pots de la salle 5 de Dodongo relie le rubis
+bleu et le cœur de leur table de butin au même check par pot. Elle
+conserve les règles de sélection et la probabilité de la table. Le
+correctif s’applique si le pack contient une table de cœur reconnue.
+Le test synthétique vérifie les deux récompenses, l’indépendance des
+pots et le rejet d’une table dont le contenu diffère. Les ressources
+du jeu et le ramassage restent à valider en partie.
+
 Le tracker affiche la destruction d’une source dans le détail sans
 valider la collecte. Dans la seed de référence, 367 drapeaux natifs de
 consommables peuvent être écrits dès l’apparition de l’objet. Le tracker
