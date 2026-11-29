@@ -226,6 +226,8 @@ class TriggerSeedTests(unittest.TestCase):
         flow.write(old)
 
         editor = _Chart(old.getvalue())
+        collected = editor.set_bool('Event406', 'NativeCollected', True, None)
+        editor.events['Event4'].data.nxt = make_index(collected)
         declined = editor.set_bool('Event158', 'Cancelled', True, None)
         poor = editor.set_bool('Event296', 'TooPoor', True, None)
         funds = editor.switch('Event288', 'EventQueryHasRuppe', {'Value': Argument('Price')},
@@ -245,10 +247,11 @@ class TriggerSeedTests(unittest.TestCase):
         events = {event.name: event for event in parse_flow(patched).flowchart.events}
         self.assertEqual(case_target(events['Event147'], 1).name, 'Event158')
         self.assertEqual(case_target(events['Event288'], 1).name, 'Event296')
-        trigger = case_target(events['Event288'], 0)
+        self.assertIs(case_target(events['Event288'], 0), events['Event4'])
+        trigger = events['Event4'].data.nxt.v
         param = trigger.data.params.data['GameDataName']
         self.assertIsInstance(param, Argument)
-        self.assertEqual(trigger.data.nxt.v.name, 'Event4')
+        self.assertIs(trigger.data.nxt.v, events['Event406'])
         for location, _, variants, _ in SCRUB_GIFTS:
             for name, _, _ in variants:
                 self.assertEqual(events[name].data.params.data[param], flags['scrub#' + location])
@@ -309,10 +312,12 @@ class TriggerSeedTests(unittest.TestCase):
         self.assertEqual(entries['Win'].name, 'Event309')
         by_name = {event.name: event for event in chart.events}
         bag = by_name['Event76'].data.cases[0].v
-        self.assertEqual(bag.data.params.data['GameDataName'], 'BagCollectedTrigger')
-        after_bag = by_name['Event304'].data.nxt.v
+        self.assertEqual(bag.name, 'Event304')
+        self.assertEqual(bag.data.nxt.v.data.params.data['GameDataName'], 'BagCollectedTrigger')
+        after_bag = bag.data.nxt.v.data.nxt.v
         self.assertEqual(after_bag.data.params.data['GameDataName'], 'BagCollected')
-        self.assertEqual(after_bag.data.nxt.v.data.params.data['GameDataName'], 'HeartCollectedTrigger')
+        self.assertEqual(after_bag.data.nxt.v.name, 'Event143')
+        self.assertEqual(after_bag.data.nxt.v.data.nxt.v.data.params.data['GameDataName'], 'HeartCollectedTrigger')
 
     def test_fairy_reward_keeps_ootrr_song_display_and_collection(self):
         from evfl.container import Container
@@ -359,13 +364,13 @@ class TriggerSeedTests(unittest.TestCase):
                 self.assertEqual([event.name for event in after.events[:-1]],
                                  [event.name for event in before.events])
                 event = after.entry_points[0].main_event.v
-                self.assertEqual(event.data.params.data['GameDataName'], trigger_flag)
-                event = event.data.nxt.v
                 self.assertEqual(event.name, 'Event174')
                 for name in expected:
                     event = event.data.nxt.v
                     self.assertEqual(event.name, name)
-                self.assertEqual(event.data.nxt.v.data.params.data['GameDataName'], native_flag)
+                receipt = event.data.nxt.v
+                self.assertEqual(receipt.data.params.data['GameDataName'], trigger_flag)
+                self.assertEqual(receipt.data.nxt.v.data.params.data['GameDataName'], native_flag)
 
         unexpected = parse_flow(displayed)
         unexpected.flowchart.events[0].data.nxt.v.data.entry_point_name = 'OtherSubflow'
@@ -495,9 +500,10 @@ class TriggerSeedTests(unittest.TestCase):
 
         chart = parse_flow(resources[event_path]).flowchart
         first = chart.entry_points[0].main_event.v
-        self.assertEqual(first.data.params.data['GameDataName'], trigger_flag_name(song))
-        self.assertEqual(first.data.nxt.v.name, 'EventReward')
-        self.assertEqual(first.data.nxt.v.data.nxt.v.data.params.data['GameDataName'], song_collection)
+        self.assertEqual(first.name, 'EventReward')
+        receipt = first.data.nxt.v
+        self.assertEqual(receipt.data.params.data['GameDataName'], trigger_flag_name(song))
+        self.assertEqual(receipt.data.nxt.v.data.params.data['GameDataName'], song_collection)
 
         import zstandard
         from oot_rando.randomizer.artifact import read_artifact

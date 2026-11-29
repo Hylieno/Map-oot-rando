@@ -1,5 +1,13 @@
 # Suivi du déclenchement des checks — 28 novembre 2026
 
+Les récompenses des personnages, des Grandes Fées et des minijeux
+sont validées après leur remise. Les chansons suivent leur signal de
+collecte, y compris avec un saut de scénario. Le déclenchement d’une
+cinématique ou l’acceptation d’un achat Mojo laisse le check ouvert
+jusqu’à la remise. Les tests vérifient aussi la reprise du dialogue et
+la remise séparée des lots d’un minijeu. Une ancienne préparation
+continue d’utiliser le signal natif OotrR quand il existe.
+
 Les deux dernières entrées sans position du Gymnase Gerudo reprennent
 le placement et le signal des coffres de la passerelle de l’épouvantail
 et de la porte du Chant du Temps. OotrR 0.8.5 nomme le coffre de

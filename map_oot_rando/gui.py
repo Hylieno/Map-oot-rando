@@ -1774,7 +1774,6 @@ class MapApplication:
                          + ('\nCollecte sans signal automatique fiable' if tracker.get('untracked') else '')
                          + ('\nCollecte confirmée manuellement' if tracker.get('source') == 'manual' else '')
                          + ('\nSource détruite, ramassage à confirmer' if tracker.get('source_destroyed') else '')
-                         + ('\nValidé par l’événement du jeu' if tracker.get('source') == 'event_played' else '')
                          + ('\nCollecte signalée par le mod'
                             if tracker.get('source') == 'instrumented_trigger' else '')
                          + ('\nÂmes manquantes : ' + ', '.join(tracker['missing_souls'])

@@ -24,39 +24,31 @@ def trigger_flag_name(ident):
     return f'RandoMap.Trigger.{digest}'
 
 
+def event_collection_hooks(metadata):
+    """Identify event handoffs whose marker belongs to this seed and check."""
+    from oot_rando.patching.soul_adapter import murmur3
+
+    by_collection = {row['collection']['hash']: ident for ident, row in metadata['checks'].items()
+                     if (row.get('collection') or {}).get('type') == 'bool'}
+    for resource, markers in metadata.get('event_markers', {}).items():
+        for marker in markers:
+            flag = marker['flag']
+            ident = by_collection.get(str(murmur3(flag)))
+            if ident and flag.endswith('.' + ident):
+                yield resource, marker, ident
+
+
 def add_event_triggers(raw, hooks):
-    """Insert a setter before each verified reward, returning the flags added."""
+    """Record each verified reward when its handoff and wrappers return."""
     from evfl.event import ActionEvent, SubFlowEvent
     from evfl.util import make_index
-    from oot_rando.formats.evfl_tools import links_to
     from oot_rando.patching.progressive import ACTION_GUIDE, AFTER_PREFIX, CONVERTER_ENTRY
     from oot_rando.patching.song_adapter import DISPLAY_ENTRY, GET_FLOW, display_event_name
     from oot_rando.patching.story_fixes import _Chart
 
     editor = _Chart(raw)
-    chart, events = editor.chart, editor.events
-    added = {}
-
-    def insert(before, flags):
-        links = links_to(chart, before)
-        if not links:
-            return False
-        following = before
-        for index, flag in reversed(list(enumerate(flags))):
-            name = f'RandoMapTrigger_{before.name}' + (f'_{index}' if index else '')
-            following = editor.set_bool(name, flag, True, following)
-        # Appending setters preserves the existing subflow indices.
-        for source, kind, key in links:
-            target = make_index(following)
-            if kind == 'entry':
-                source.main_event = target
-            elif kind == 'nxt':
-                source.data.nxt = target
-            elif kind == 'case':
-                source.data.cases[key] = target
-            else:
-                source.data.forks[key] = target
-        return True
+    events = editor.events
+    added = set()
 
     for hook, flag in hooks:
         event_name = hook['event']
@@ -74,20 +66,23 @@ def add_event_triggers(raw, hooks):
             display_event_name(event_name): (GET_FLOW, DISPLAY_ENTRY),
             AFTER_PREFIX + event_name: (ACTION_GUIDE, CONVERTER_ENTRY),
         }
+        previous = reward
         following = getattr(getattr(reward.data, 'nxt', None), 'v', None)
         while following is not None and isinstance(following.data, SubFlowEvent):
             if wrappers.pop(following.name, None) != (following.data.res_flowchart_name,
                                                       following.data.entry_point_name):
                 break
+            previous = following
             following = following.data.nxt.v
         if following is not original:
             continue
-        if insert(reward, (flag,)):
-            added[event_name] = flag
+        setter = editor.set_bool(name, flag, True, original)
+        previous.data.nxt = make_index(setter)
+        added.add(flag)
     if not added:
         return raw, set()
     result, _ = editor.write()
-    return result, set(added.values())
+    return result, added
 
 
 def commerce_diagnostic(nup_path, seed_folder):
@@ -135,7 +130,7 @@ def commerce_diagnostic(nup_path, seed_folder):
 
 
 def add_scrub_triggers(raw, checks):
-    """Record a confirmed, affordable one-time offer before item delivery."""
+    """Record a confirmed, affordable one-time offer after item delivery."""
     from evfl.common import Argument
     from evfl.event import SubFlowEvent
     from evfl.util import make_index
@@ -179,6 +174,7 @@ def add_scrub_triggers(raw, checks):
             or funds.data.actor_query.v.v != 'EventQueryHasRuppe' or funds.data.params is None
             or type(funds.data.params.data.get('Value')) is not Argument or funds.data.params.data != {'Value': 'Price'}
             or case_target(funds, 0) is not gift or case_target(funds, 1) is not events.get('Event296')
+            or links_to(chart, gift) != [(funds, 'case', 0)]
             or 'Event296' not in events
             or (gift.data.res_flowchart_name, gift.data.entry_point_name) != (
                 'Dm_SY_GetInEvent', 'GetInEvent_NotTurn_2DShop')
@@ -190,11 +186,13 @@ def add_scrub_triggers(raw, checks):
     for name, call in callers.items():
         call.data.params.data[argument] = all_flags[name]
         editor.expected[name][argument] = all_flags[name]
-    setter = editor.set_bool('RandoMapTrigger_ScrubPayment', Argument(argument), True, gift)
-    funds.data.cases[0] = make_index(setter)
+    continuation = gift.data.nxt.v
+    setter = editor.set_bool('RandoMapTrigger_ScrubReceipt', Argument(argument), True, continuation)
+    gift.data.nxt = make_index(setter)
     result, written = editor.write()
-    if (case_target(written[funds.name], 0) is not written[setter.name]
-            or written[setter.name].data.nxt.v is not written[gift.name]
+    if (case_target(written[funds.name], 0) is not written[gift.name]
+            or written[gift.name].data.nxt.v is not written[setter.name]
+            or written[setter.name].data.nxt.v is not (written[continuation.name] if continuation else None)
             or type(written[setter.name].data.params.data['GameDataName']) is not Argument):
         raise ValueError('Le déclencheur des pestes Mojo diffère après relecture.')
     return result, tracked, set(all_flags.values())
@@ -736,22 +734,16 @@ def prepare_trigger_resources(manifest, tracking, read_raw, extra_flags=None):
     from oot_rando.patching.soul_adapter import murmur3
 
     checks = tracking['checks']
-    by_collection = {row['collection']['hash']: ident for ident, row in checks.items()
-                     if (row.get('collection') or {}).get('type') == 'bool'}
     events = defaultdict(list)
     flags = dict(extra_flags or {})
     event_candidates = {}
     resources = {}
-    for resource, markers in tracking.get('event_markers', {}).items():
+    for resource, marker, ident in event_collection_hooks(tracking):
         if resource not in manifest['files']:
             continue
-        for marker in markers:
-            original = marker['flag']
-            ident = by_collection.get(str(murmur3(original)))
-            if ident and original.endswith('.' + ident):
-                trigger = trigger_flag_name(ident)
-                event_candidates[trigger] = ident
-                events[resource].append((marker, trigger))
+        trigger = trigger_flag_name(ident)
+        event_candidates[trigger] = ident
+        events[resource].append((marker, trigger))
     for resource, hooks in events.items():
         patched, added = add_event_triggers(read_raw(resource), hooks)
         if added:
@@ -876,6 +868,7 @@ def _prepare_files(nup_path, source, manifest, tracking, skulltulas):
             encoded.update({path: recompress(raw, original(path), compression) for path, raw in existing.items()})
     tracking['trigger_flags'] = flags
     tracking['pickup_triggers'] = True
+    tracking['reward_triggers'] = True
     payload = json.dumps(tracking, ensure_ascii=False, indent=2).encode('utf-8')
     manifest['tracking']['sha256'] = sha256(payload).hexdigest()
     for resource, binary in encoded.items():

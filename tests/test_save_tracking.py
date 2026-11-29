@@ -237,52 +237,51 @@ class SaveTrackingTests(unittest.TestCase):
                     self.assertEqual(update.rows[ident]['source'], 'instrumented_trigger' if prepared else '')
                     self.assertEqual(update.rows[ident]['reward'], '')
 
-    def test_song_events_count_without_a_reward_and_ignore_preset_story_flags(self):
+    def test_gifts_use_receipt_flags_and_ignore_preset_story_flags_and_legacy_triggers(self):
         from unittest.mock import Mock
         from oot_rando.patching.soul_adapter import murmur3
+        from map_oot_rando.trigger_seed import trigger_flag_name
 
         impa = 'song#Song from Impa'
         malon = 'song#Song from Malon'
-        windmill = 'song#Song from Windmill'
-        other = 'song#Song from Saria'
-        songs = {impa: 'Dm_MelodyGet_Zelda', malon: 'Dm_MelodyGet_Epona',
-                 windmill: 'Dm_MelodyGet_Storm', other: 'Dm_MelodyGet_Saria'}
-        played = {ident: murmur3('HavePlayedEvent.' + event) for ident, event in songs.items()}
+        fairy = 'fairy#ZF Great Fairy Reward'
+        songs = {impa: 'Dm_MelodyGet_Zelda', malon: 'Dm_MelodyGet_Epona', fairy: 'Dm_FairyFountain_Frore'}
+        early_flags = tuple(murmur3(name) for name in
+                            ('HavePlayedEvent.Dm_MelodyGet_Zelda', 'HavePlayedEvent.Dm_MelodyGet_Epona',
+                             'RandoGreatFairy_Frore'))
         for castle_skip in (False, True):
             with self.subTest(castle_skip=castle_skip), tempfile.TemporaryDirectory() as directory:
                 folder = Path(directory)
                 save = folder / 'progress.sav'
                 seed_id = write_seed(folder, songs=songs, castle_skip=castle_skip)
+                tracking_path = folder / 'tracking.json'
+                manifest_path = folder / 'manifest.json'
+                tracking = json.loads(tracking_path.read_bytes())
+                manifest = json.loads(manifest_path.read_bytes())
+                legacy = murmur3(trigger_flag_name(fairy))
+                tracking['trigger_flags'] = {fairy: legacy}
+                payload = json.dumps(tracking).encode()
+                tracking_path.write_bytes(payload)
+                manifest['tracking']['sha256'] = hashlib.sha256(payload).hexdigest()
+                manifest.setdefault('skips', {}).setdefault('story_fixes', {})['great_fairy_frore'] = {
+                    'flow': 'Event/EventFlow/Dm_FairyFountain_Frore.bfevfl.zs',
+                    'before': 'Event174', 'flag': 'RandoGreatFairy_Frore',
+                }
+                manifest_path.write_text(json.dumps(manifest), encoding='utf-8')
                 reader = Mock()
                 session = SaveConnection(folder, save, StateStore(seed_id, songs), live_factory=lambda: reader)
-                write_save(save, flags=tuple(played.values()))
+                write_save(save, flags=(*early_flags, legacy))
                 update = session.refresh()
-                self.assertEqual(update.states[impa], 'unknown' if castle_skip else 'completed')
-                self.assertEqual(update.states[other], 'unknown')
-                self.assertEqual(update.states[windmill], 'completed')
-                self.assertEqual(update.rows[malon]['source'], 'event_played')
-                self.assertEqual(update.rows[malon]['reward'], '')
-                write_save(save)
+                self.assertEqual(set(update.states.values()), {'unknown'})
+                native = murmur3(f'RandoCheck.synthetic.{malon}')
+                reader.snapshot.return_value = dict(bool={100: True, native: True},
+                                                    bool64_complete=False, sha256='song-received')
+                update = session.refresh(live=True)
+                self.assertEqual(update.states[malon], 'completed')
+                self.assertEqual(update.rows[malon]['source'], 'save')
+                self.assertEqual(update.rows[malon]['reward'], 'Test song reward')
+                self.assertEqual(update.states[fairy], 'unknown')
                 self.assertEqual(session.refresh().states[malon], 'unknown')
-                reader.snapshot.return_value = dict(bool={100: True, played[malon]: True},
-                                                    bool64_complete=False, sha256='song-played')
-                self.assertEqual(session.refresh(live=True).states[malon], 'completed')
-
-    def test_great_fairy_uses_fountain_flag_before_reward(self):
-        from oot_rando.patching.soul_adapter import murmur3
-        from map_oot_rando.save_tracking import event_trigger_flags
-
-        ident = 'fairy#ZF Great Fairy Reward'
-        flow = 'Event/EventFlow/Dm_FairyFountain_Frore.bfevfl.zs'
-        flag = 'RandoCheck.fixture.' + ident
-        receipt = 'RandoGreatFairy_Frore'
-        metadata = {'checks': {ident: {'collection': {'type': 'bool', 'hash': str(murmur3(flag))}}},
-                    'event_markers': {flow: [{'event': 'Event174', 'flag': flag}]}}
-        story = {'great_fairy_frore': {'flow': flow, 'before': 'Event174', 'flag': receipt}}
-        manifest = {'skips': {'story_fixes': story}}
-        self.assertEqual(event_trigger_flags(metadata, manifest), {ident: murmur3(receipt)})
-        story['great_fairy_frore']['before'] = 'Event175'
-        self.assertEqual(event_trigger_flags(metadata, manifest), {})
 
     def test_preserves_both_logic_versions_independent_of_the_app_release(self):
         from oot_rando.logic.world import World

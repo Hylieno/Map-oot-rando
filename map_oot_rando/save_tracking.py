@@ -10,7 +10,7 @@ from .metadata import CATALOGUE_PLACEMENT_ALIASES, CRATER_CHILD_SKULLTULAS
 from .save_discovery import SaveDirectory
 from .save_profiles import local_tracker_dir
 from .state import tracker_states
-from .trigger_seed import trigger_flag_name
+from .trigger_seed import event_collection_hooks, trigger_flag_name
 
 LEGACY_WORLD_FINGERPRINT = '9320b6448b1fb4af4bce35da746e3b593e4dd2c460ac1169d511723a312101e5'
 BREAKABLE_SOURCES = {
@@ -19,13 +19,6 @@ BREAKABLE_SOURCES = {
     'crates': ('Obj_BrokenBox_',),
     'pots': ('Obj_Pot_',),
     'rocks': ('Obj_BrokenRock_', 'Obj_LiftRock_'),
-}
-# These native song events are explicitly queried by the corresponding NPC
-# flows. Other cutscenes may share a flow or run without triggering the check.
-SONG_TRIGGER_EVENTS = {
-    'song#Song from Impa': 'Dm_MelodyGet_Zelda',
-    'song#Song from Malon': 'Dm_MelodyGet_Epona',
-    'song#Song from Windmill': 'Dm_MelodyGet_Storm',
 }
 
 
@@ -88,48 +81,6 @@ def repeatable_drop_collections(metadata):
     }
 
 
-def event_trigger_flags(metadata, manifest):
-    """Match proven native events with the seed's corresponding checks."""
-    from oot_rando.patching.child_castle_skip import enabled as child_castle_skipped
-    from oot_rando.patching.soul_adapter import murmur3
-    from oot_rando.patching.story_fixes import GREAT_FAIRIES, GREAT_FAIRY_FLAG_PREFIX, fairy_flow
-
-    skips = (manifest.get('skips') or {}).get('story_fixes', {})
-    skip_impa = child_castle_skipped((manifest.get('settings') or {}).get('full')) or 'child_castle_start' in skips
-    checks = metadata.get('checks', {})
-    event_markers = metadata.get('event_markers', {})
-    events = dict(SONG_TRIGGER_EVENTS)
-    gift = skips.get('darunia_gift') or {}
-    if gift.get('flag') == 'HavePlayedEvent.Dm_Goron_0030':
-        events['npc#GC Darunias Joy'] = 'Dm_Goron_0030'
-    flags = {}
-    for ident, event in events.items():
-        if ident == 'song#Song from Impa' and skip_impa:
-            # The skip writes HavePlayedEvent before Link can visit Impa.
-            continue
-        collection = checks.get(ident, {}).get('collection')
-        for suffix in ('.bfevfl.zs', '.110.bfevfl.zs'):
-            markers = event_markers.get(f'Event/EventFlow/{event}{suffix}', ())
-            if any(marker['flag'].endswith('.' + ident)
-                   and collection == {'type': 'bool', 'hash': str(murmur3(marker['flag']))} for marker in markers):
-                flags[ident] = murmur3(f'HavePlayedEvent.{event}')
-                break
-    # The story fix writes a dedicated fountain flag before handing out its prize.
-    for name, reward_event, _ in GREAT_FAIRIES:
-        flow, native_flag = fairy_flow(name), GREAT_FAIRY_FLAG_PREFIX + name
-        fix = skips.get('great_fairy_' + name.lower()) or {}
-        if (fix.get('flow'), fix.get('before'), fix.get('flag')) != (flow, reward_event, native_flag):
-            continue
-        for record in event_markers.get(flow, ()):
-            _, _, ident = record['flag'].partition('.fairy#')
-            if not ident or record.get('event') != reward_event:
-                continue
-            ident = 'fairy#' + ident
-            if checks.get(ident, {}).get('collection') == {'type': 'bool', 'hash': str(murmur3(record['flag']))}:
-                flags[ident] = murmur3(native_flag)
-    return flags
-
-
 def chest_opening_checks(metadata, manifest):
     from oot_rando.patching.soul_adapter import murmur3
 
@@ -145,6 +96,7 @@ class SaveConnection:
         from oot_rando.tracker.manual_tracker import ManualTracker
         from oot_rando.tracker.live_memory import LiveGameData, SEQUENCE_IS_CHILDHOOD
         from oot_rando.formats.save_file import load_snapshot
+        from oot_rando.game.extra_sources import SCRUB_GIFTS
         from oot_rando.patching.soul_adapter import murmur3
         from oot_rando.patching.story_fixes import KAKARIKO_MEDALS
 
@@ -157,16 +109,13 @@ class SaveConnection:
             age = None
             kakariko_burned = None
             broken_sources = frozenset()
-            played_events = frozenset()
             instrumented_triggers = frozenset()
             native_pickups = frozenset()
 
             def check_state(self, ident):
                 state = super().check_state(ident)
                 if not state['observed']:
-                    if ident in self.played_events:
-                        state.update(completed=True, source='event_played')
-                    elif ident in self.instrumented_triggers:
+                    if ident in self.instrumented_triggers:
                         state.update(completed=True, source='instrumented_trigger')
                     elif ident in self.native_pickups:
                         state.update(completed=True, source='save', observed=True)
@@ -231,7 +180,6 @@ class SaveConnection:
                 native = snapshot['bool64'] if snapshot.get('bool64_complete') else {}
                 self.broken_sources = {ident for ident, key in self.break_flags.items() if native.get(key) is True}
                 flags = snapshot['bool']
-                self.played_events = {ident for ident, key in self.event_flags.items() if flags.get(key) is True}
                 self.instrumented_triggers = {ident for ident, key in self.trigger_flags.items()
                                               if flags.get(key) is True}
                 self.native_pickups = {ident for ident, key in self.native_pickup_flags.items()
@@ -254,10 +202,14 @@ class SaveConnection:
         self.session.spawn_collections = {ident: key for ident, (key, on_spawn) in drop_flags.items() if on_spawn}
         self.session.spawn_flag_hashes = set(self.session.spawn_collections.values())
         pickup_triggers = self.session.metadata.get('pickup_triggers') is True
+        reward_triggers = self.session.metadata.get('reward_triggers') is True
+        early_rewards = {ident for _, _, ident in event_collection_hooks(self.session.metadata)}
+        early_rewards.update('scrub#' + location for location, _, _, _ in SCRUB_GIFTS)
         self.session.trigger_flags = {ident: key for ident, key in self.session.metadata.get('trigger_flags', {}).items()
                                       if ident in self.session.catalogue_ids and type(key) is int
                                       and key == murmur3(trigger_flag_name(ident))
-                                      and (pickup_triggers or ident not in drop_flags and '#gs#' not in ident)}
+                                      and (pickup_triggers or ident not in drop_flags and '#gs#' not in ident)
+                                      and (reward_triggers or ident not in early_rewards)}
         checks = self.session.metadata['checks']
         known = set(self.session.metadata.get('known_bool64', ()))
         # Vanilla crater tokens record the owner only after Link takes the token.
@@ -273,10 +225,7 @@ class SaveConnection:
             and (checks.get(target, {}).get('collection') or target in self.session.trigger_flags)
         }
         self.session.break_flags = source_break_flags(self.session.metadata)
-        self.session.event_flags = {ident: key for ident, key in event_trigger_flags(
-            self.session.metadata, self.session.manifest).items() if ident not in self.session.trigger_flags}
-        self.session.action_checks = (self.session.event_flags.keys()
-                                      | chest_opening_checks(self.session.metadata, self.session.manifest))
+        self.session.action_checks = chest_opening_checks(self.session.metadata, self.session.manifest)
         self.ids = tuple(store.states)
         self.directory = manual_dir if manual_dir is not None else local_tracker_dir() / 'manual'
         self.manual_factory = ManualTracker
