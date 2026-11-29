@@ -322,8 +322,75 @@ def add_world_pickup_trigger(raw, filename, flag, *, optional=False):
     return binary
 
 
+def add_shop_purchase_trigger(raw, filename, flag):
+    """Observe the same two purchase actions as OotrR, while keeping native stock."""
+    import ainb
+    from oot_rando.patching.repeatable_adapter import _flag_setter, _rewrites_faithfully, as_command, stable_guid
+
+    script = ainb.AINB.from_binary(raw)
+    document = script.as_dict()
+    if document['Version'] != 0x408 or not _rewrites_faithfully(bytes(raw)):
+        return None
+    nodes = document['Nodes']
+    targets = {'ExecuteShopItemPutInPouch': [], 'ExecuteASPlay': []}
+    for node in nodes:
+        action = node['Name']
+        if action == 'ExecuteShopItemPutInPouch' or (action == 'ExecuteASPlay' and as_command(node) == 'Rotate_GetDemo'):
+            targets[action].append(node['Node Index'])
+    parents = {}
+    for matches in targets.values():
+        if len(matches) != 1:
+            return None
+        found = [node for node in nodes if any(
+            plug['Node Index'] == matches[0] for plug in node.get('Plugs', {}).get('Child', ()))]
+        if len(found) != 1 or found[0]['Node Type'] != 'Element_Simultaneous':
+            return None
+        parents[found[0]['Node Index']] = found[0]
+    index = len(nodes)
+    nodes.append(_flag_setter(index, flag, stable_guid(flag + '/bought')))
+    for parent in parents.values():
+        parent['Plugs']['Child'].append({'Node Index': index, 'Name': ''})
+    document['Filename'] = filename
+    patched = ainb.AINB.from_dict(document)
+    patched.blackboard = script.blackboard
+    binary = patched.to_binary()
+    if ainb.AINB.from_binary(binary).as_dict() != document:
+        raise ValueError('Le graphe d’achat diffère après relecture.')
+    return binary
+
+
+def clone_shop_shelf(pack, actor, alias, flag, components):
+    from oot_rando.formats import byml_codec
+    from oot_rando.game.item_forms import pack_path
+    from oot_rando.patching.repeatable_adapter import SHOP_AI_MEMBER
+
+    info_ref = components.get('AIInfoRef')
+    info_path = pack_path(info_ref) if info_ref else None
+    if info_path not in pack or SHOP_AI_MEMBER not in pack:
+        return None
+    info = byml_codec.load(pack[info_path])
+    if info['root'].get('RootAIRef') != 'Work/AI/Root/Shop_Item_Base.root.ain':
+        return None
+    filename = alias + '.root'
+    graph = add_shop_purchase_trigger(pack[SHOP_AI_MEMBER], filename, flag)
+    if graph is None:
+        return None
+    new_info = f'AI/AIInfo/{alias}.engine__actor__AIInfo.bgyml'
+    clone = dict(pack)
+    actor_document = byml_codec.load(clone.pop(f'Actor/{actor}.engine__actor__ActorParam.bgyml'))
+    actor_document['root'].setdefault('Components', {})['AIInfoRef'] = '?' + new_info
+    info['root']['RootAIRef'] = f'Work/AI/Root/{filename}.ain'
+    members = {
+        f'Actor/{alias}.engine__actor__ActorParam.bgyml': byml_codec.dump(actor_document),
+        new_info: byml_codec.dump(info),
+        f'AI/{filename}.ainb': graph,
+    }
+    clone.update(members)
+    return clone, members
+
+
 def prepare_world_pickup_resources(tracking, map_paths, read_raw, *, skulltulas=True):
-    """Clone each verified world pickup, keeping its placement and native reward."""
+    """Keep the placement and native reward when adding pickup or sale signals."""
     from oot_rando.formats import byml_codec
     from oot_rando.formats.byml_writer import patch_strings
     from oot_rando.formats.inspect_resources import Byml, sarc
@@ -335,7 +402,13 @@ def prepare_world_pickup_resources(tracking, map_paths, read_raw, *, skulltulas=
     placed_kinds = ('gs', 'free', 'heart') if skulltulas else ('free', 'heart')
     checks = {}
     stock_drops = {}
+    shops = set()
     for ident, record in tracking['checks'].items():
+        if (re.fullmatch(r'[A-Za-z0-9_]+#shop#Shop_[A-Za-z0-9_]+#[0-9]+', ident)
+                and ident.split('#')[2] == record.get('actor') and not record.get('collection')):
+            shops.add(ident)
+            checks[ident] = record
+            continue
         match = re.fullmatch(r'([A-Za-z0-9_]+)#(gs|free|heart|bushes|pots)#([0-9]+)', ident)
         if not match or not (actor := record.get('actor')):
             continue
@@ -360,19 +433,36 @@ def prepare_world_pickup_resources(tracking, map_paths, read_raw, *, skulltulas=
         raw = read_raw(path)
         edits = []
         seen = set()
-        for index, placement in enumerate(Byml(raw).root.get('Actors', ())):
+        shop_variants = defaultdict(list)
+        actors = Byml(raw).root.get('Actors', ())
+        shelves = {link.get('Dst') for seller in actors for link in seller.get('Links', ())
+                   if link.get('Name') == 'ForSale'} if shops else set()
+        for index, placement in enumerate(actors):
             key = placement.get('Hash')
             gyaml = placement.get('Gyaml')
+            dynamic = placement.get('Dynamic') or {}
             is_skulltula = gyaml == 'Enemy_Skulltula_Gold'
             kinds = ('gs',) if is_skulltula else ('free', 'heart', *stock_sources)
             matching = [f'{folder}#{kind}#{key}' for kind in kinds if f'{folder}#{kind}#{key}' in checks]
+            if shops and (gyaml or '').startswith('Shop_'):
+                shop = f"{folder}#shop#{gyaml}#{dynamic.get('ShopItemIndex', 0)}"
+                if shop in shops:
+                    matching.append(shop)
             if len(matching) != 1:
                 rejected.update(matching)
                 continue
             ident, = matching
             actor = checks[ident]['actor']
             stock_source = stock_drops.get(ident)
-            dynamic = placement.get('Dynamic') or {}
+            if ident in shops:
+                presence = placement.get('Presence') or {}
+                variants = shop_variants[ident]
+                # Kokiri uses two stocks on opposite sides of the same story flag.
+                opposite = dict(presence, IsNegation=not presence.get('IsNegation', False))
+                if key not in shelves or (variants and (not presence.get('FlagName') or variants != [opposite])):
+                    rejected.add(ident)
+                    continue
+                variants.append(presence)
             if stock_source and (ident in seen or not (gyaml or '').startswith(stock_source) or any(
                     dynamic.get(field) not in (None, '', 'None')
                     for field in ('Drop__DropTable', 'Drop__DropTableOverWrite'))
@@ -389,7 +479,8 @@ def prepare_world_pickup_resources(tracking, map_paths, read_raw, *, skulltulas=
                 continue
             flag = flags[ident] = trigger_flag_name(ident)
             # The game limits actor names to 25 characters.
-            alias = ('Obj_MapG_' if is_skulltula else 'Obj_MapP_') + flag.rsplit('.', 1)[1][:16]
+            prefix = 'Shop_Map_' if ident in shops else ('Obj_MapG_' if is_skulltula else 'Obj_MapP_')
+            alias = prefix + flag.rsplit('.', 1)[1][:16]
             if alias in aliases and aliases[alias][0] != ident:
                 raise ValueError(f'Identifiant de ramassage ambigu : {alias}')
             aliases[alias] = (ident, actor)
@@ -404,25 +495,29 @@ def prepare_world_pickup_resources(tracking, map_paths, read_raw, *, skulltulas=
     rows = {path: {row['__RowId']: row for row in document['root']} for path, document in tables.items()}
     originals = {}
     global_ai = None
-    applied = set()
-    for alias, (ident, actor) in aliases.items():
+    actors = {}
+
+    def load_actor(actor):
+        if actor not in actors:
+            pack = sarc(read_raw(f'Pack/Actor/{actor}.pack.zs'))
+            actors[actor] = pack, resolve_components(pack, actor, byml_codec)
+        return actors[actor]
+
+    def clone_world_reward(alias, ident, actor):
+        nonlocal global_ai
         stock = ident in stock_drops
-        if not re.fullmatch(r'[A-Za-z0-9_]+', actor):
-            raise ValueError(f'Nom de récompense invalide pour {ident}.')
-        source = f'Pack/Actor/{actor}.pack.zs'
         param = f'Actor/{actor}.engine__actor__ActorParam.bgyml'
         if actor not in originals:
-            pack = sarc(read_raw(source))
-            components = resolve_components(pack, actor, byml_codec)
+            pack, components = load_actor(actor)
             performer_ref = components.get('EventPerformerRef')
             performer_path = pack_path(performer_ref) if performer_ref else None
             performer = byml_codec.load(pack[performer_path])['root'] if performer_path in pack else {}
             member = EVENT_MEMBER
             if performer.get('UseEventUniqueAin'):
-                root_ref = re.fullmatch(r'Work/AI/Root/Event/([A-Za-z0-9_.]+\.ain)', performer['EventUniqueAin'])
+                root_ref = re.fullmatch(r'Work/AI/Root/Event/([A-Za-z0-9_.]+\.ain)', performer.get('EventUniqueAin', ''))
                 if not root_ref:
                     if stock:
-                        continue
+                        return None
                     raise ValueError(f'Référence au ramassage inattendue pour {ident}.')
                 member = 'AI/' + root_ref[1] + 'b'
             if member in pack:
@@ -432,17 +527,15 @@ def prepare_world_pickup_resources(tracking, map_paths, read_raw, *, skulltulas=
                     global_ai = sarc(read_raw(EVENT_PACK))
                 graph = global_ai.get(member)
                 if graph is None and stock:
-                    continue
+                    return None
                 if graph is None:
                     raise KeyError(member)
             pouch_ref = components.get('PouchContentRef')
             pouch_path = pack_path(pouch_ref) if pouch_ref else None
             if pouch_path not in pack:
-                continue
+                return None
             pouch = byml_codec.load(pack[pouch_path])
             originals[actor] = pack, performer, pouch, graph
-        if any(actor not in rows[table] for table in (RSDB_FILES['ActorInfo'], RSDB_FILES['GameActorInfo'])):
-            continue
         pack, performer, pouch, graph = originals[actor]
         clone = dict(pack)
         document = byml_codec.load(clone.pop(param))
@@ -453,7 +546,7 @@ def prepare_world_pickup_resources(tracking, map_paths, read_raw, *, skulltulas=
         actor_param = f'Actor/{alias}.engine__actor__ActorParam.bgyml'
         patched = add_world_pickup_trigger(graph, filename, flags[ident], optional=stock)
         if patched is None:
-            continue
+            return None
         clone[ai] = patched
         clone[event_param] = byml_codec.dump({'endian': '<', 'version': 7, 'root': {
             '$parent': 'Work/Component/EventPerformerParam/PouchContent_PickUpItem.engine__component__EventPerformerParam.gyml',
@@ -470,7 +563,24 @@ def prepare_world_pickup_resources(tracking, map_paths, read_raw, *, skulltulas=
         document['root'].setdefault('Components', {}).update(
             EventPerformerRef='?' + event_param, PouchContentRef='?' + pouch_param)
         clone[actor_param] = byml_codec.dump(document)
-        for member in (ai, event_param, pouch_param, actor_param):
+        return clone, (ai, event_param, pouch_param, actor_param)
+
+    applied = set()
+    for alias, (ident, actor) in aliases.items():
+        if not re.fullmatch(r'[A-Za-z0-9_]+', actor):
+            raise ValueError(f'Nom de récompense invalide pour {ident}.')
+        if any(actor not in rows[table] for table in (RSDB_FILES['ActorInfo'], RSDB_FILES['GameActorInfo'])):
+            continue
+        source = f'Pack/Actor/{actor}.pack.zs'
+        if ident in shops:
+            pack, components = load_actor(actor)
+            result = clone_shop_shelf(pack, actor, alias, flags[ident], components)
+        else:
+            result = clone_world_reward(alias, ident, actor)
+        if result is None:
+            continue
+        clone, members = result
+        for member in members:
             member_sizes[member] = (len(clone[member]) + 8191) & ~4095
         path = f'Pack/Actor/{alias}.pack.zs'
         resources[path] = byml_codec.build_sarc(clone)

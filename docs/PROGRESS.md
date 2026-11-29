@@ -1,5 +1,15 @@
 # Suivi du déclenchement des checks — 28 novembre 2026
 
+La préparation peut suivre un article de boutique d’origine à partir des
+actions natives de remise. Elle associe le type d’article et le numéro
+d’étal au lien de vente du marchand. Chaque étal reçoit son propre
+indicateur. Les 14 étals sans signal propre de la seed de référence
+correspondent aux scènes examinées. Les stocks alternatifs de Kokiri
+partagent l’indicateur si leurs conditions de présence sont opposées.
+Le test synthétique vérifie les étals d’articles identiques, les variantes
+de stock et le rejet d’un étal sans lien de vente. L’achat dans le jeu
+reste à vérifier. Un refus avant la remise ne compte pas comme un achat.
+
 La préparation peut ajouter un signal de collecte aux pots et buissons
 qui conservent un consommable fixe d’origine. Elle vérifie l’identifiant
 du placement, le type de source, l’absence de table de butin et le graphe

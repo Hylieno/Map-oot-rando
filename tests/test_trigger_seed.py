@@ -55,6 +55,84 @@ def pickup_capacity_graph(filename, collection, canonical, *, minor=False):
 @unittest.skipUnless(find_spec('oot_rando') and find_spec('evfl') and find_spec('ainb'),
                      'Pinned OotrR and binary format readers are required')
 class TriggerSeedTests(unittest.TestCase):
+    def test_native_shop_shelves_track_purchase_per_slot_without_changing_stock(self):
+        import ainb
+        from oot_rando.formats import byml_codec as codec
+        from oot_rando.formats.inspect_resources import sarc
+        from oot_rando.patching.ap_mailbox import ainb_to_binary
+        from oot_rando.patching.repeatable_adapter import SHOP_AI_MEMBER
+        from oot_rando.patching.soul_adapter import RSDB_FILES
+
+        def byml(root):
+            return codec.dump({'endian': '<', 'version': 7, 'root': root})
+
+        actor = 'Shop_ArrowBundle_01'
+        nodes = [ainb_node(0, 'Element_Simultaneous', (2,)),
+                 ainb_node(1, 'Element_Simultaneous', (3,)),
+                 ainb_node(2, 'UserDefined'), ainb_node(3, 'UserDefined')]
+        nodes[0]['Flags'] = ['Is Root Node']
+        nodes[2]['Name'] = 'ExecuteShopItemPutInPouch'
+        nodes[3]['Name'] = 'ExecuteASPlay'
+        nodes[3]['Properties'] = {'String': [{'Name': 'ASCommand', 'Default Value': 'Rotate_GetDemo', 'Flags': []}]}
+        graph = ainb_to_binary({
+            'Version': 0x408, 'Filename': 'Shop_Item_Base.root', 'Category': 'AI', 'Blackboard ID': 0,
+            'Parent Blackboard ID': 0, 'Commands': [{'Name': 'Root', 'Root Node Index': 0,
+                                                      'GUID': '00000000-0000-0000-0000-000000000011'}],
+            'Nodes': nodes, 'Replacement Table': [], 'Modules': [], 'Has Section 0x6C': True,
+        })
+        map_path = 'Banc/Market/Market_Child_Static.bcett.byml.zs'
+        shop_path = f'Pack/Actor/{actor}.pack.zs'
+        actor_param = f'Actor/{actor}.engine__actor__ActorParam.bgyml'
+        info_path = 'AI/Shop.bgyml'
+        stock = 'Component/Stock.bgyml'
+        seller = {'Gyaml': 'Npc_TestShop', 'Hash': codec.U64(10),
+                  'Links': [{'Name': 'ForSale', 'Dst': codec.U64(key)} for key in (11, 12)]}
+        shelves = [{'Gyaml': actor, 'Hash': codec.U64(11 + slot), 'Dynamic': {'ShopItemIndex': slot}}
+                   for slot in range(3)]
+        raw = {
+            map_path: byml({'Actors': [seller, *shelves]}),
+            shop_path: codec.build_sarc({
+                actor_param: byml({'Components': {'AIInfoRef': '?' + info_path, 'Stock': '?' + stock}}),
+                info_path: byml({'RootAIRef': 'Work/AI/Root/Shop_Item_Base.root.ain', 'OtherSetting': True}),
+                SHOP_AI_MEMBER: graph,
+                stock: byml({'Price': 15, 'StockNum': 99}),
+            }),
+        }
+        for path in RSDB_FILES.values():
+            raw[path] = byml([{'__RowId': actor}])
+        ids = [f'Market#shop#{actor}#{slot}' for slot in range(3)]
+        tracking = {'checks': {ident: {'collection': None, 'actor': actor} for ident in ids}}
+        changed, templates, flags, _ = prepare_world_pickup_resources(tracking, [map_path], raw.__getitem__)
+        self.assertEqual(flags, {ident: trigger_flag_name(ident) for ident in ids[:2]})
+        first, *placed = codec.load(changed[map_path])['root']['Actors']
+        self.assertEqual(first, seller)
+        self.assertEqual(placed[-1], shelves[-1])
+        self.assertNotEqual(placed[0]['Gyaml'], placed[1]['Gyaml'])
+        for ident, placement in zip(ids, placed[:2]):
+            alias = placement['Gyaml']
+            path = f'Pack/Actor/{alias}.pack.zs'
+            self.assertEqual(templates[path], shop_path)
+            clone = sarc(changed[path])
+            self.assertEqual(codec.load(clone[stock])['root'], {'Price': 15, 'StockNum': 99})
+            self.assertEqual(clone[SHOP_AI_MEMBER], graph)
+            modified = ainb.AINB.from_binary(clone[f'AI/{alias}.root.ainb']).as_dict()
+            self.assertEqual([node['Plugs']['Child'][-1]['Node Index'] for node in modified['Nodes'][:2]], [4, 4])
+            setter = modified['Nodes'][4]
+            self.assertEqual(setter['Name'], 'OneShotSetNonStructGameDataBool')
+            self.assertEqual(setter['Parameters']['Inputs']['String'][0]['Default Value'], flags[ident])
+        variant = {**shelves[0], 'Hash': codec.U64(14),
+                   'Presence': {'FlagName': 'Story', 'IsNegation': True}}
+        shelves[0]['Presence'] = {'FlagName': 'Story', 'IsNegation': False}
+        seller['Links'].append({'Name': 'ForSale', 'Dst': codec.U64(14)})
+        raw[map_path] = byml({'Actors': [seller, *shelves, variant]})
+        changed, _, flags, _ = prepare_world_pickup_resources(tracking, [map_path], raw.__getitem__)
+        merged = codec.load(changed[map_path])['root']['Actors']
+        self.assertEqual(merged[1]['Gyaml'], merged[-1]['Gyaml'])
+        self.assertIn(ids[0], flags)
+        variant['Presence']['IsNegation'] = False
+        raw[map_path] = byml({'Actors': [seller, *shelves, variant]})
+        self.assertNotIn(ids[0], prepare_world_pickup_resources(tracking, [map_path], raw.__getitem__)[2])
+
     def test_placed_consumable_records_contact_before_capacity_check(self):
         import ainb
         from oot_rando.formats import byml_codec as codec
