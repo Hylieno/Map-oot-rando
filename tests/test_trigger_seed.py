@@ -12,7 +12,7 @@ import zlib
 
 from map_oot_rando.trigger_seed import (
     SEED_BACKUP, add_event_triggers, add_scrub_triggers, prepare_seed, prepare_seed_in_place,
-    move_chest_receipts_after_reward, prepare_world_pickup_resources, prepare_trigger_resources, trigger_flag_name,
+    prepare_world_pickup_resources, prepare_trigger_resources, trigger_flag_name,
 )
 
 
@@ -55,42 +55,6 @@ def pickup_capacity_graph(filename, collection, canonical, *, minor=False):
 @unittest.skipUnless(find_spec('oot_rando') and find_spec('evfl') and find_spec('ainb'),
                      'Pinned OotrR and binary format readers are required')
 class TriggerSeedTests(unittest.TestCase):
-    def test_chest_collection_is_written_when_reward_flow_returns(self):
-        from evfl.entry_point import EntryPoint
-        from evfl.event import Event, SubFlowEvent
-        from evfl.evfl import EventFlow
-        from evfl.flowchart import Flowchart
-        from evfl.util import make_index
-        from oot_rando.formats.evfl_tools import parse_flow
-        from oot_rando.patching.chest_flags import add_entries
-
-        flow = EventFlow()
-        flow.name = 'Dm_SY_TreasureboxSmall'
-        flow.flowchart = chart = Flowchart()
-        chart.name = flow.name
-        award = Event()
-        award.name, award.data = 'Award', SubFlowEvent()
-        award.data.res_flowchart_name, award.data.entry_point_name = 'GetPouchContent', 'GetPouchContentByActorName'
-        chart.events.append(award)
-        base = EntryPoint('Success')
-        base.main_event = make_index(award)
-        chart.entry_points.append(base)
-        stream = BytesIO()
-        flow.write(stream)
-        record = {'id': 'KokiriForest#123', 'event': 'RandoChest_123', 'entry': 'Success',
-                  'flag': 'Fixture.Chest.123'}
-        raw = add_entries(stream.getvalue(), [record])
-
-        patched, ids = move_chest_receipts_after_reward(raw, [record])
-        self.assertEqual(ids, {record['id']})
-        chart = parse_flow(patched).flowchart
-        entry = next(entry for entry in chart.entry_points if entry.name == record['event'])
-        run = entry.main_event.v
-        self.assertEqual(run.data.entry_point_name, record['entry'])
-        self.assertEqual(run.data.nxt.v.data.params.data['GameDataName'], record['flag'])
-        self.assertIsNone(run.data.nxt.v.data.nxt.v)
-        self.assertEqual(move_chest_receipts_after_reward(raw, [{**record, 'flag': 'Different'}]), (raw, set()))
-
     def test_placed_consumable_records_contact_before_capacity_check(self):
         import ainb
         from oot_rando.formats import byml_codec as codec

@@ -86,40 +86,6 @@ def add_event_triggers(raw, hooks):
     return result, set(added.values())
 
 
-def move_chest_receipts_after_reward(raw, records):
-    """Keep OotrR's per-chest flag and write it after its reward event returns."""
-    from evfl.event import ActionEvent, SubFlowEvent
-    from evfl.util import make_index
-    from oot_rando.formats.evfl_tools import event_params_of, links_to
-    from oot_rando.patching.story_fixes import _Chart
-
-    editor = _Chart(raw)
-    entries = {entry.name: entry for entry in editor.chart.entry_points}
-    changed = set()
-    for record in records:
-        name = record['event']
-        entry = entries.get(name)
-        mark = editor.events.get(name)
-        run = editor.events.get(name + '_Run')
-        if (entry is None or mark is None or run is None or entry.main_event.v is not mark
-                or not isinstance(mark.data, ActionEvent) or not isinstance(run.data, SubFlowEvent)
-                or str(mark.data.actor.v.identifier) != 'GameDataActor'
-                or mark.data.actor_action.v.v != 'EventTriggerSetGameDataBool'
-                or event_params_of(mark) != {'GameDataName': record['flag'], 'Index': -1, 'Value': True}
-                or mark.data.nxt.v is not run or run.data.nxt.v is not None
-                or run.data.res_flowchart_name or run.data.entry_point_name != record['entry']
-                or links_to(editor.chart, mark) != [(entry, 'entry', None)]
-                or links_to(editor.chart, run) != [(mark, 'nxt', None)]):
-            continue
-        entry.main_event = make_index(run)
-        run.data.nxt = make_index(mark)
-        mark.data.nxt = make_index(None)
-        changed.add(record['id'])
-    if not changed:
-        return raw, changed
-    return editor.write()[0], changed
-
-
 def commerce_diagnostic(nup_path, seed_folder):
     """Describe the purchase graphs from the local game, without exporting game files."""
     from evfl.common import Argument
@@ -531,22 +497,6 @@ def prepare_trigger_resources(manifest, tracking, read_raw, extra_flags=None):
             resources[resource] = patched
             flags.update((event_candidates[flag], flag) for flag in added)
 
-    chests = defaultdict(list)
-    for record in ((manifest.get('skips') or {}).get('chest_flags') or {}).get('records', ()):
-        path = record['flow']
-        collection = (checks.get(record['id']) or {}).get('collection')
-        if path in manifest['files'] and collection == {'type': 'bool', 'hash': str(murmur3(record['flag']))}:
-            chests[path].append(record)
-    pickup_chests = set()
-    for resource, records in chests.items():
-        current = resources[resource] if resource in resources else read_raw(resource)
-        patched, changed = move_chest_receipts_after_reward(current, records)
-        if changed:
-            pickup_chests.update(changed)
-            resources[resource] = patched
-    if pickup_chests:
-        tracking['pickup_chests'] = sorted(pickup_chests)
-
     extra_saved_flags = set()
     if SCRUB_FLOW in manifest['files']:
         current = resources.get(SCRUB_FLOW)
@@ -591,10 +541,9 @@ def prepare_trigger_resources(manifest, tracking, read_raw, extra_flags=None):
         flags[ident] = flag
         resources[path] = build_sarc(pack)
 
-    if not flags and not pickup_chests:
+    if not flags:
         raise ValueError('Aucun déclencheur compatible dans cette seed.')
-    if flags:
-        resources[GAMEDATA] = add_saved_flags(read_raw(GAMEDATA), dict.fromkeys(set(flags.values()) | extra_saved_flags, False))
+    resources[GAMEDATA] = add_saved_flags(read_raw(GAMEDATA), dict.fromkeys(set(flags.values()) | extra_saved_flags, False))
     return resources, {ident: murmur3(flag) for ident, flag in flags.items()}
 
 
@@ -617,7 +566,7 @@ def _prepare_files(nup_path, source, manifest, tracking, skulltulas):
 
     if not manifest.get('tracking') or GAMEDATA not in manifest['files']:
         raise ValueError('La préparation nécessite un mod OotrR complet avec données de suivi.')
-    if tracking.get('trigger_flags') or tracking.get('pickup_chests'):
+    if tracking.get('trigger_flags'):
         raise ValueError('Cette seed contient déjà des indicateurs de déclenchement.')
     nup = Nup(nup_path)
     files = manifest['files']
@@ -670,7 +619,7 @@ def _prepare_files(nup_path, source, manifest, tracking, skulltulas):
     changed['tracking.json'] = payload
     # Publish the manifest last, after the resources it describes.
     changed['manifest.json'] = json.dumps(manifest, ensure_ascii=False, indent=2).encode('utf-8')
-    return changed, len(flags) + len(tracking.get('pickup_chests', ()))
+    return changed, len(flags)
 
 
 def prepare_seed(nup_path, source, output, skulltulas=False):
@@ -756,9 +705,8 @@ def prepare_seed_in_place(nup_path, source):
         if (backup / 'pending.json').exists():
             _rollback_seed(source, backup, temporary)
         manifest, tracking = _seed_metadata(source)
-        count = len(tracking.get('trigger_flags', {})) + len(tracking.get('pickup_chests', ()))
-        if count:
-            return count, False
+        if tracking.get('trigger_flags'):
+            return len(tracking['trigger_flags']), False
         if backup.exists():
             raise ValueError(f'Un dossier de sauvegarde existe déjà : {backup}')
         known_files = {'manifest.json', 'tracking.json'} | {f'romfs/{name}' for name in manifest['files']}

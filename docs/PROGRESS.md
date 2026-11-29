@@ -1,11 +1,10 @@
 # Suivi du déclenchement des checks — 28 novembre 2026
 
 La préparation couvre aussi les objets au sol et les cœurs de boss lorsque
-le dossier de la seed identifie leur placement exact. Les coffres dont
-le wrapper OotrR a été vérifié enregistrent leur collecte au retour de
-l’événement de remise. Les lots de minijeu sont enregistrés séparément
-à leur remise. Les tests synthétiques couvrent un objet au sol, un
-coffre et plusieurs lots séparés. Les achats refusés avant la confirmation
+le dossier de la seed identifie leur placement exact. L’ouverture du
+coffre enregistre sa collecte selon le comportement OotrR. Les lots de
+minijeu sont enregistrés séparément à leur remise. Les tests synthétiques
+couvrent un objet au sol et plusieurs lots séparés. Les achats refusés avant la confirmation
 et les entrées du catalogue sans événement de remise ou placement vérifié
 restent à traiter.
 
