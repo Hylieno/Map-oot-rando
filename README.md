@@ -1,340 +1,165 @@
 # Map-oot-rando
 
-Compagnon de carte local pour OotrR avec Kokiri Forest, les Bois Perdus, le Bosquet sacré, la plaine d’Hyrule, Cocorico, le cimetière, le mont du Péril, le Village Goron, la caverne Dodongo, le cratère du Péril et le Temple du Feu.
+Map-oot-rando is a local interactive map for the Ocarina of Time Remake Randomizer (OotrR). It covers Kokiri Forest, the Lost Woods, the Sacred Forest Meadow, Hyrule Field, Kakariko Village, the Graveyard, Death Mountain Trail, Goron City, Dodongo's Cavern, Death Mountain Crater, and the Fire Temple, with additional areas described below.
 
-Au lancement, l’accueil invite à importer le jeu et la seed, ou à ouvrir une carte
-enregistrée via le menu **Carte**. Le suivi lit les états d’OotrR depuis la mémoire
-du jeu ou une sauvegarde. Les checks sans position confirmée restent dans la liste.
+From the welcome screen, import your game and seed or open a saved map through **Carte** (Map). The app reads OotrR check states from game memory or a save file. Checks with unconfirmed positions are still searchable.
 
-[Télécharger la version portable Windows x64](https://github.com/Hylieno/Map-oot-rando/releases/latest)
+[Download the Windows x64 portable release](https://github.com/Hylieno/Map-oot-rando/releases/latest)
 
-## Lancer localement
+This guide is in English. Button and menu names are shown as they appear in the French desktop app.
 
-Python avec Tkinter pour le lancement depuis les sources :
+## Run locally
+
+Use Python with Tkinter to run the app from source. On Windows x64, install Python with Tcl/Tk and run these commands in the repository.
 
 ```sh
 python -m pip install -r requirements.txt
 python -m map_oot_rando
 ```
 
-Pour lancer depuis les sources sous Windows x64, installer Python avec Tcl/Tk et
-exécuter ces commandes dans le dépôt.
+- Use the mouse wheel to zoom, drag the background to pan, and click **Ajuster la vue** (Fit view) to reset the frame.
+- Search by name or ID, then press Enter or select an entry to center it on the map.
+- When markers overlap, click their shared position to choose a check.
+- Use **Enfant** (Child) and **Adulte** (Adult) next to the area selector. Static and Dynamic layers are combined.
+- Zoom out to the **Carte d’Hyrule** (Hyrule Map) or open it with its button. Click an area to open it. Passage markers link nearby maps directly.
+- Reimport the NUP and `checks.json` if a saved map is missing newer passages.
+- Filter by category or status. Clear **Récupéré** to hide collected checks.
 
-- Molette : zoom ; glisser sur le fond : déplacement ; « Ajuster la vue » : cadrage.
-- Recherche par nom ou ID, puis Entrée ou sélection dans la liste pour centrer.
-- Si plusieurs marqueurs se recouvrent, cliquer sur leur point commun ouvre la liste des checks.
-- Utilise les boutons **Enfant** et **Adulte** à côté du sélecteur de zone. Les couches Static et Dynamic sont réunies.
-- Dézoome jusqu’à la **Carte d’Hyrule** ou ouvre-la avec le bouton. Les zones disponibles sont cliquables.
-  Les repères de passage relient directement les cartes locales.
-- Réimporte le NUP et le `checks.json` si une ancienne carte enregistrée ne contient pas les nouveaux passages.
-- Filtres de catégorie/statut ; décocher « Récupéré » pour masquer les checks gris.
+## Maps
 
-## Fonds de carte
+Field Atlas plans load automatically and are cached for offline use. When a saved map opens, the app selects the Field Atlas plan for the current view or uses a matching schematic when no plan is available. Older Questfern and custom backgrounds switch to the current plan when reopened. The Hyrule overview illustration is by Nintendúo and is published by Field Atlas. Ocarina Atlas uses the same illustration. [Field Atlas](https://oot.gousse.cool/) · [Ocarina Atlas](https://github.com/antonioalvromero/Ocarina-Atlas)
 
-Les plans Field Atlas se chargent automatiquement. Les fonds téléchargés sont conservés pour
-les prochaines ouvertures hors ligne. Un ancien fond Questfern ou personnalisé est écarté
-à l’ouverture de la carte. Les vues sans plan publié conservent un schéma dans la même palette.
-L’illustration générale est celle de Nintendúo, publiée par Field Atlas et également
-utilisée par Ocarina Atlas. [Field Atlas](https://oot.gousse.cool/) · [Ocarina Atlas](https://github.com/antonioalvromero/Ocarina-Atlas)
+Arrow markers on the Hyrule overview open a menu. In a narrow window, **Zones voisines** (Nearby areas) groups the destinations that usually appear in the map toolbar, and the tracking controls can wrap onto their own line. Kokiri links to the village, the bridge, and the Dream World. Hyrule Castle Town links to the Temple of Time and the Chamber of Sages.
 
-Sur la carte d’Hyrule, les repères avec une flèche ouvrent un menu.
-Quand la fenêtre est étroite, le menu **Zones voisines** regroupe les
-destinations qui figurent habituellement dans la barre de la carte.
-Les commandes de suivi passent au besoin sur leur propre ligne.
-Kokiri donne accès au village, au pont et au Monde des rêves. La
-Citadelle donne accès au Temple du Temps et à la Chambre des Sages.
-Les boutons Enfant et Adulte permettent de choisir l’âge avant
-d’ouvrir une zone. Survole un repère pour lire son nom en haut de la carte.
-Si tu réimportes la même seed, l’application garde ta vue lorsqu’elle
-est encore disponible, ainsi que ton choix de suivre ou non l’âge sauvegardé.
-Les derniers états connus restent affichés pendant la reconnexion,
-même si la sauvegarde suivie est brièvement en cours d’écriture.
-La barre de suivi indique la date de la dernière synchronisation.
+Choose Child or Adult before opening an area. Hover over a marker to show its name above the map. Reimporting the same seed keeps the selected view when it is still available, as well as your age-following preference. While the tracker reconnects, the map keeps the last verified check states, even if the game is briefly writing the save file. The tracking bar shows the last synchronization time.
 
-Dans les Bois Perdus, le tracé doré indique le chemin normal de Kokiri au Bosquet
-sacré. Les flèches indiquent le sens du trajet. Les croix signalent les
-neuf sorties qui ramènent à Kokiri. Réimporte le jeu et la seed pour
-ajouter ces croix à une carte enregistrée précédemment.
-Les passages de cette route indiquent où Link apparaît à chaque entrée.
-Le plan inclut aussi la branche ouest et ses checks près du pont.
-Depuis la plaine d’Hyrule, l’entrée de la forêt ouvre la vue du pont de
-Kokiri et indique le point d’arrivée de Link. Les liaisons de la plaine
-avec la Citadelle, Cocorico, la rivière Zora et la vallée Gerudo indiquent
-également leurs arrivées. Le coffre souterrain des pestes Mojo est indiqué
-à l’entrée de sa grotte. Les marqueurs de passage ouvrent le Village Goron
-et la rivière Zora. Leurs passages permettent aussi de revenir aux Bois
-Perdus. L’anneau doré indique où Link apparaît pour ces raccourcis.
-Au Village Goron, la carte indique les deux arrivées prévues par le jeu.
-Si un check et un passage se superposent, clique sur leurs marqueurs
-pour choisir le check ou la destination. La rivière Zora est reliée
-à la plaine d’Hyrule et affiche ses checks enfant et adulte. Le coffre et les pots
-en grotte sont indiqués à leur entrée en surface. Le Domaine Zora se rejoint
-depuis la rivière. Ses checks incluent les rayons de la boutique et le mini-jeu
-de plongeon. Les variantes adultes partagent la même vue. Les passages
-du Domaine vers la rivière, la Fontaine et le lac indiquent leurs
-points d’arrivée. La Fontaine utilise un plan Field Atlas par âge et un repère de
-passage pour les checks derrière la paroi. La Caverne de glace est
-reliée à la vue adulte de la Fontaine et possède son propre plan.
-Ses deux passages se choisissent depuis la carte, avec un point
-d’arrivée distinct pour chacun.
-Enfant, la Fontaine mène au ventre de Jabu-Jabu. Les trois niveaux ont
-leurs plans Field Atlas. Barinade, son cœur et les pots de sa salle ont une
-vue schématique dédiée. Les repères des fosses, de l’ascenseur d’Octo et
-de la porte de Barinade relient les quatre vues. Depuis la forêt Kokiri, l’Arbre Mojo propose cinq
-plans, dont celui du hall d’entrée, et une vue dédiée à l’arène de Gohma.
-Le passage entre Kokiri et l’Arbre Mojo indique l’arrivée dans les deux sens.
-Depuis le Bosquet sacré, le Temple de la Forêt propose aussi cinq plans
-Field Atlas et l’arène de Ganon spectral. Depuis Cocorico, le Puits possède
-deux plans et conserve l’âge de la vue au retour vers le village.
-Le Temple de l’Ombre se rejoint depuis le cimetière. Ses quatre niveaux
-et l’arène de Bongo Bongo sont accessibles dans le sélecteur d’étage.
-Les passages cliquables relient les sous-sols et l’arène. Au quatrième
-sous-sol, une flèche montre le trajet du bateau.
-Les deux récompenses du Théâtre Mojo partagent un marqueur à l’entrée.
-Au Bosquet sacré, les deux coffres enfouis sont repérés par l’accès à leur
-grotte. Les détails conservent les coordonnées XYZ du coffre.
-Cocorico utilise les [fonds sans icônes de Field Atlas](https://oot.gousse.cool/kakariko-village).
-Les vues adulte et après l’incendie utilisent la même image avec leurs propres checks.
-Le [cimetière](https://oot.gousse.cool/graveyard) a aussi un fond Field Atlas.
-**Souterrains** ouvre les checks enfouis dans une vue schématique. La recherche
-indique la destination des checks situés dans une autre vue. Sélectionne
-un résultat pour centrer son marqueur, même si le fond se charge ensuite.
-Si ses coordonnées sont inconnues, la sélection ouvre sa zone
-lorsqu’elle est disponible.
-En vue adulte, le passage du moulin de Cocorico ouvre la tombe de Dampé
-dans les souterrains du cimetière. Le raccourci indique l’arrivée dans les
-deux sens.
-La vue souterraine adulte affiche les deux trajets de Dampé avec une
-légende. Le repère de la tombe relie directement la surface au départ
-de la course, et le repère de remontée ramène au cimetière. Pour ajouter
-ces repères et trajets à une carte enregistrée avec une version
-antérieure, réimporte le jeu et la seed.
-Le mont du Péril est accessible depuis Cocorico. Le fond
-[Field Atlas du sentier](https://oot.gousse.cool/death-mountain-trail) est
-aligné pour les deux âges. **Souterrains** ouvre les checks en grotte.
-Les passages entre Cocorico, le cimetière, le mont, le Village Goron et le
-cratère indiquent leurs points d’arrivée.
-Depuis le mont du Péril, le [Village Goron](https://oot.gousse.cool/goron-city)
-propose quatre galeries et une grotte. Le sélecteur d’étage limite les marqueurs
-au niveau affiché. La grotte utilise un schéma.
-La [caverne Dodongo](https://oot.gousse.cool/dodongos-cavern) est accessible
-depuis le mont du Péril. Le rez-de-chaussée et l’étage ont leurs propres
-fonds. L’arène du boss utilise un schéma et affiche séparément le boss et son cœur.
-Le [cratère du Péril](https://oot.gousse.cool/death-mountain-crater) relie
-le mont du Péril au rez-de-chaussée du Village Goron. Le vendeur Mojo
-figure sur la carte enfant. Les checks sous la surface sont accessibles
-via **Souterrains**.
-Le cratère mène au Temple du Feu. Les cinq niveaux utilisent les plans
-Field Atlas et le sélecteur d’étage. Volvagia et son cœur ont une vue
-schématique séparée. [Plans du Temple du Feu](https://oot.gousse.cool/fire-temple)
+### Kokiri, the Lost Woods, and Zora's River
 
-Les checks hors du fond restent consultables dans la liste. Sélectionner
-leur entrée affiche leur position réelle, et la case **Afficher les checks
-hors du fond** permet de les afficher ensemble.
+In the Lost Woods, the gold line traces the normal route from Kokiri Forest to the Sacred Forest Meadow. Arrows show the direction and crosses mark the nine exits that return to Kokiri. Reimport your game and seed to add these crosses to an older saved map. Passage markers show where Link appears and cover the western branch and its checks near the bridge.
 
-La Citadelle d’Hyrule se rejoint depuis la plaine. Les deux âges ont un
-plan distinct. Les jeux, les boutiques et la maison du garde reprennent
-les positions du jeu. Enfant, la Citadelle mène au Château d’Hyrule.
-Un plan représente les abords. La lettre de Zelda et les caisses de la
-cour ont leur propre vue schématique.
-Adulte, la Citadelle mène aux abords du Château de Ganon. Le sélecteur
-du château donne aussi accès à la vue schématique de l’effondrement,
-où se trouvent les quatre pots du catalogue.
-L’entrée des abords ouvre l’intérieur. Le sélecteur d’étage permet de
-passer des six épreuves à la tour et à la salle de Ganondorf. Ces vues
-utilisent les repères du jeu sur des schémas. Les tracés des épreuves
-s’affichent aussi dans une carte enregistrée qui contient les repères
-d’origine des portes et des barrières. Pour les exports antérieurs
-aux portes, les six barrières d’épreuve et celle de la tour suffisent
-si leurs coordonnées correspondent au jeu.
-Depuis la salle de Ganondorf, le passage ouvre l’effondrement et
-indique le point de départ de la fuite. Les flèches reprennent le trajet
-de Zelda. La sortie ouvre l’arène de Ganon sur son point d’arrivée.
-Le marqueur de Link peut suivre ces changements de scène.
+From Hyrule Field, the forest entrance opens the Kokiri Bridge view at Link's arrival point. The passages from the field to Hyrule Castle Town, Kakariko Village, Zora's River, and Gerudo Valley also show their arrival points. The underground Business Scrub chest appears at its grotto entrance.
 
-La plaine donne aussi accès à la Vallée Gerudo dans les deux âges. Le
-fond Field Atlas se charge automatiquement et les checks en grotte
-apparaissent à leur entrée, avec les coordonnées de l’objet dans les détails.
-Depuis la vallée adulte, le passage ouest mène à la Forteresse Gerudo.
-Les deux récompenses du tir à l’arc sont associées à l’organisatrice et
-la carte Gerudo peut apparaître près de chaque cellule.
-Le Centre d’entraînement est accessible depuis la forteresse. Un schéma
-reprend les salles du jeu et le sélecteur permet d’afficher la passerelle
-au-dessus du labyrinthe, où se trouve le coffre du plafond caché.
-Le repère de l’alcôve relie les deux vues à la hauteur de son accès.
-La vue supérieure indique aussi l’épouvantail. La recherche du coffre
-près de l’épouvantail ou de la clé libre ouvre l’étage indiqué par
-OotrR et précise le secteur dans les détails.
-La porte au nord-ouest de la forteresse mène au Désert hanté. Sa vue
-schématique montre les ruines, les checks et le trajet tracé par le guide
-dans la scène du jeu.
-Les passages entre la vallée, la forteresse, le centre d’entraînement,
-le Désert hanté et le Colosse indiquent leurs points d’arrivée.
-Le passage ouest du Désert hanté mène au Colosse du désert aux deux
-âges. Le fond Field Atlas se charge automatiquement. Le coffre
-souterrain apparaît à l’entrée de sa grotte.
-Le Colosse donne accès au Temple de l’Esprit par l’entrée principale
-et les deux passages des mains. Un anneau doré indique où Link apparaît
-après chaque passage, dans les deux sens. Il indique aussi les arrivées
-pour les passages du Bosquet sacré et du lac Hylia vers leurs temples.
-Le Temple de l’Esprit affiche quatre fonds Field Atlas et deux schémas
-pour le couloir et l’arène de Twinrova. Les repères cliquables relient
-les étages aux murs d’escalade et aux portes du jeu. Réimporter le jeu
-et la seed ajoute ces repères aux métadonnées déjà enregistrées.
-Le portail de l’arène permet de suivre les deux suites de la cinématique.
-Le retour au Colosse adulte, direct ou via la Chambre des Sages, indique
-le point d’arrivée du Requiem des Esprits.
-Les portails de Gohma, du Roi Dodongo et de Barinade indiquent aussi leurs
-arrivées à Kokiri, au mont du Péril et à la Fontaine Zora.
-Les portails des temples adultes indiquent les retours de Ganon spectral,
-Volvagia, Morpha et Bongo Bongo. Le menu permet de suivre les étapes de
-leurs cinématiques, notamment le passage de Volvagia par Cocorico et la
-Chambre des Sages avant le cratère.
+The Lost Woods shortcut markers open Goron City and Zora's River, with return passages into the woods. A gold ring shows where Link arrives. In Goron City, the map shows both arrivals from the game. When a check and a passage overlap, click the marker to choose between them.
 
-Le lac Hylia possède son fond Field Atlas. On y accède depuis la
-plaine et la Vallée Gerudo aux deux âges, ou depuis le Domaine Zora
-avec Link enfant. Le suivi peut passer de la plaine au lac pendant
-que le jeu conserve la même scène chargée.
-Le passage immergé du lac ouvre le Temple de l’Eau au deuxième étage
-avec Link adulte. Les quatre plans Field Atlas couvrent aussi la salle
-de Morpha, au nord du rez-de-chaussée. Le suivi de Link affiche ce plan
-dès le couloir d’accès à Morpha.
-Lors de l’import, les coffres et les Skulltulas indexés dans la table
-des étages du jeu s’affichent sur leur plan Field Atlas correspondant.
+Zora's River links to Hyrule Field and shows its child and adult checks. Grotto chests and pots appear at their entrances. The river connects to Zora's Domain, where the map includes shop shelves and the diving minigame. The adult variants share a view. Passages from the Domain to the river, Zora's Fountain, and Lake Hylia show their arrival points.
 
-Le Temple du Temps se rejoint depuis la Citadelle aux deux âges.
-Les passages de la Citadelle vers le Château d’Hyrule et le Château
-de Ganon indiquent aussi les points d’arrivée.
-Sur la carte du temple, le piédestal de l’épée ouvre la Chambre des
-Sages. Le repère au centre de la plateforme permet de revenir au temple.
-Les deux vues indiquent les points d’arrivée de la cinématique.
-Dans la forêt Kokiri, le lit de Link mène à la carte du Monde des rêves.
-Au musée, le repère de l’organisateur propose le retour à Kokiri
-ou la salle intermédiaire du défi des boss.
-Ces passages indiquent les points d’arrivée du jeu, y compris à
-l’entrée de la salle intermédiaire.
-Les dix coffres du défi partagent un point. Un clic sur le marqueur
-permet de choisir le coffre voulu.
-Le sélecteur du Monde des rêves ouvre les 25 arènes. Leurs schémas
-indiquent les arrivées du défi et des revanches. Le suivi de Link peut
-ouvrir l’arène chargée et afficher sa position. Réimporte le jeu et la
-seed pour ajouter ces vues à une carte enregistrée précédemment.
-Le plan de la salle de Ganondorf et celui de sa revanche montrent les
-80 dalles de la disposition d’origine.
+Zora's Fountain has a Field Atlas plan for each age and a passage marker for checks behind the wall. The adult view connects to the Ice Cavern, which has its own plan. Each of the two passages has a separate arrival point.
 
-Le ranch Lon Lon se rejoint depuis la plaine aux deux âges. Le jeu
-des poules de Talon apparaît dans la vue enfant. Le suivi de Link
-bascule entre le ranch et la plaine au franchissement du portail.
+### Forest dungeons, Kakariko, and the Graveyard
 
-## Suivre la partie
+As a child, enter Inside Jabu-Jabu's Belly from Zora's Fountain. Field Atlas covers its three floors. Barinade, the heart container, and the pots in the boss room have a dedicated schematic. Markers for the drops, Big Octo's lift, and Barinade's door connect all four views.
 
-Coche **Afficher la position de Link**. Cette option active **Mémoire du jeu**
-et réutilise la connexion OotrR de la seed. **Suivre Link entre les zones**
-ouvre sa nouvelle zone à chaque changement de scène ou d’âge. Tu peux
-décocher le suivi de zone en gardant le marqueur. L’application mémorise
-ce choix sur l’ordinateur. Si le jeu s’arrête ou que la seed active est
-différente, le marqueur disparaît.
-Sur la carte d’Hyrule, clique sur le marqueur de Link pour ouvrir sa
-zone et son étage actuels. Tu peux aussi cliquer directement sur le nom
-de sa zone dans la barre latérale.
+Kokiri Forest links to Inside the Deku Tree, which has five plans including the entrance hall, plus an arena view for Gohma. The Kokiri passage shows arrival points in both directions. From the Sacred Forest Meadow, the Forest Temple also has five Field Atlas plans and a dedicated Phantom Ganon arena.
 
-Clique sur **Choisir le dossier de sauvegardes…** et indique le dossier qui
-contient les sauvegardes de ton jeu. L’application cherche dans les sous-dossiers
-et suit le `progress.sav` le plus récent que le moteur OotrR 0.8.4 reconnaît
-comme appartenant à la seed. Si ce fichier devient temporairement illisible,
-la carte garde le dernier état vérifié et attend le prochain cycle de lecture.
-Si tu as rouvert un JSON sans profil local,
-choisis aussi le `checks.json` du dossier complet de cette seed.
+From Kakariko Village, the Bottom of the Well has two plans and preserves the selected age when returning to the village. The Graveyard links to the Shadow Temple. Its four floors and Bongo Bongo's arena are available in the floor selector. Passage markers connect the floors and arena, and an arrow on the fourth basement level traces the boat route.
 
-Coche **Mémoire du jeu** pour activer le lecteur OotrR dans la carte. Si tu
-utilises déjà le suivi mémoire dans le tracker OotrR séparé, arrête-le d’abord.
-La carte a besoin d’une première sauvegarde de la seed pour rattacher la
-partie. Le bandeau indique quand la mémoire est utilisée et si les coffres
-dépendent encore du fichier. Si le jeu s’arrête ou que la partie active ne
-correspond pas, la carte revient à la sauvegarde reconnue. Le lecteur reste
-en lecture seule.
+The two Deku Theater rewards share a marker at the entrance. In the Sacred Forest Meadow, two underground chests are marked at their grotto entrances, and check details retain the chest's XYZ coordinates.
 
-Le dossier est mémorisé localement après validation. **Arrêter le suivi**
-désactive la reprise. Les checks sans indicateur se marquent dans leurs
-détails. Les marques restent séparées par fichier et par seed.
-**Suivre l’âge sauvegardé** sélectionne la vue Enfant ou Adulte lorsque
-l’information est disponible dans la mémoire ou le fichier. Le choix
-manuel d’une vue suspend le changement.
-À Cocorico, ce réglage sélectionne aussi la variante adulte confirmée par
-la sauvegarde ou la mémoire. Le menu de zone permet de choisir la variante
-après l’incendie quand le suivi ne fournit pas cet état.
+Kakariko's adult and post-burning variants share the same icon-free background, with separate checks for each variant. The Graveyard also has its own Field Atlas plan. [Kakariko Village](https://oot.gousse.cool/kakariko-village) · [Graveyard](https://oot.gousse.cool/graveyard)
 
-**Carte → Exporter le diagnostic…** exporte les IDs et les coordonnées pour vérifier une
-seed. Pour les fonds Field Atlas déjà chargés, il indique quels marqueurs se
-projettent en dehors de l’image ou loin du trait. Le rapport exclut l’image,
-l’identifiant de seed et la sauvegarde.
-La liste des vues distingue les fonds contrôlés, en cours de chargement,
-encore à charger ou indisponibles, ainsi que les schémas et les plans locaux.
-Pour un fond indisponible, le rapport précise si l’image est inaccessible
-ou invalide, si les repères manquent ou si l’alignement a échoué.
+Use **Souterrains** (Underground) to open schematic views for underground checks. Search results show the check's destination view. Selecting a result centers its marker while the background loads. If its position is unknown, the selection opens its area when available.
 
-## Métadonnées locales
+As an adult, the Kakariko windmill passage opens Dampé's grave in the underground Graveyard view and shows arrivals in both directions. This view shows both race routes and their legend. The grave marker connects the surface to the race start, and the return marker leads back to the Graveyard. Reimport your game and seed to add these passages and routes to an older saved map.
 
-**Carte → Ouvrir une carte enregistrée…** ou `python -m map_oot_rando carte.json`
-charge le format v1 validé par `model.load_metadata`. Les positions absentes
-restent recherchables. Les statuts proviennent du suivi lorsqu’il est connecté.
+### Death Mountain and the Fire Temple
 
-`metadata.export_scan` consomme les groupes de coffres et sources supplémentaires
-déjà étiquetés par `oot_rando.game.extra_sources.scan_world`. Il ne lit pas directement
-un NUP. La commande d'export ci-dessous utilise le scanner de l'installation OotrR locale.
-Ne pas commiter de ressources du jeu ni présenter une fixture comme réelle.
+Death Mountain Trail is accessible from Kakariko Village. Its background is aligned for both ages, and **Souterrains** opens its grotto checks. Passages between Kakariko, the Graveyard, Death Mountain Trail, Goron City, and Death Mountain Crater show their arrival points. [Death Mountain Trail](https://oot.gousse.cool/death-mountain-trail)
 
-## Tests et Windows portable
+From Death Mountain Trail, Goron City offers four galleries and a grotto schematic. Its floor selector limits markers to the current floor. Dodongo's Cavern has separate backgrounds for the ground and upper floors, plus a schematic that shows the boss and heart container separately. [Goron City](https://oot.gousse.cool/goron-city) · [Dodongo's Cavern](https://oot.gousse.cool/dodongos-cavern)
+
+Death Mountain Crater connects the trail to the ground floor of Goron City. The Business Scrub is on the child map, and underground checks are under **Souterrains**. The crater leads to the Fire Temple. Its five levels use Field Atlas plans and a floor selector. Volvagia and the heart container have a separate schematic. [Death Mountain Crater](https://oot.gousse.cool/death-mountain-crater) · [Fire Temple](https://oot.gousse.cool/fire-temple)
+
+Checks outside a background are still in the check list. Selecting one shows its actual position. Enable **Afficher les checks hors du fond** (Show checks outside the map background) to show them all together.
+
+### Hyrule Castle Town and Ganon's Castle
+
+Hyrule Castle Town is accessible from Hyrule Field and has a separate plan for each age. Its games, shops, and guardhouse use their in-game positions. As a child, the town leads to Hyrule Castle. The outskirts have a map, and Zelda's Letter and the courtyard crates have their own schematic.
+
+As an adult, the town leads to the outside of Ganon's Castle. The castle selector also opens the collapse schematic, where the four pots from the catalogue appear. The entrance marker leads inside. Use the floor selector to switch between the six trials, the tower, and Ganondorf's room. These schematics use in-game landmarks.
+
+Trial routes also appear in saved maps that include the original door and barrier landmarks. For exports made before the door landmarks were available, the six trial barriers and the tower barrier are sufficient when their coordinates match the game. From Ganondorf's room, the passage opens the collapse scene at the starting point of the escape. Arrows trace Zelda's path. The exit opens Ganon's arena at its arrival point, and Link tracking can follow these scene changes.
+
+### Gerudo Valley, the desert, and the Spirit Temple
+
+Hyrule Field links to Gerudo Valley at both ages. Its Field Atlas plan loads automatically. Grotto checks appear at the entrance, with item coordinates shown in the check details. The western passage from the adult valley leads to Gerudo's Fortress. Both horseback archery prizes appear at the organizer, and the Gerudo Membership Card may appear near each cell.
+
+Gerudo Training Ground is accessible from the fortress. Its schematic shows the game's rooms. The floor selector opens the walkway above the maze, where the hidden ceiling chest is located. The alcove marker links the two views at its entrance. The upper view also shows the scarecrow. Searching for the chest near the scarecrow or the freestanding key opens the floor identified by OotrR and shows the relevant sector in the details.
+
+The northwest fortress gate leads to the Haunted Wasteland. Its schematic shows the ruins, checks, and the guide's route from the game scene. Passages between the valley, the fortress, the Training Ground, the Haunted Wasteland, and the Desert Colossus show their arrival points.
+
+The western passage from the Haunted Wasteland leads to the Desert Colossus at both ages. Its Field Atlas plan loads automatically, and the underground chest appears at the grotto entrance. The Colossus leads to the Spirit Temple through the main entrance and the two hand passages. A gold ring marks Link's arrival in both directions. The Sacred Forest Meadow and Lake Hylia passages to their temples also show arrival rings.
+
+The Spirit Temple has four Field Atlas backgrounds and two schematics for the corridor and Twinrova's arena. Clickable markers connect floors through the game's climbable walls and doors. Reimport your game and seed to add these markers to a saved map.
+
+The arena portal offers both cutscene routes. A direct return to the adult Colossus or a return via the Chamber of Sages shows the arrival point of the Requiem of Spirit. The Gohma, King Dodongo, and Barinade portals show their arrival points at Kokiri, Death Mountain Trail, and Zora's Fountain. The adult temple portals show the returns for Phantom Ganon, Volvagia, Morpha, and Bongo Bongo. Their menus show cutscene stops, including Volvagia's route through Kakariko and the Chamber of Sages before the crater.
+
+### Lake Hylia and the Water Temple
+
+Lake Hylia has a Field Atlas plan. Reach it from Hyrule Field or Gerudo Valley at either age, or from Zora's Domain as a child. Link tracking can switch from Hyrule Field to the lake while the game keeps the same scene loaded.
+
+As an adult, the submerged passage opens the second floor of the Water Temple. The four Field Atlas plans include Morpha's room north of the ground floor. Link tracking switches to that plan in the approach corridor. Imported chests and Skulltulas listed in the game's floor table appear on their corresponding Field Atlas plans.
+
+### Temple of Time, Dream World, and Lon Lon Ranch
+
+The Temple of Time is accessible from Hyrule Castle Town at both ages. The town passages to Hyrule Castle and Ganon's Castle show arrival points. On the Temple of Time map, the sword pedestal opens the Chamber of Sages. The marker at the center of the platform returns to the temple. Both views show the cutscene arrival points.
+
+Link's bed in Kokiri Forest opens the Dream World map. At the museum, the organizer marker offers a return to Kokiri or entry to the boss challenge's waiting room. These passages show their in-game arrival points, including the waiting room entrance. The ten challenge chests share a marker. Click it to choose a chest.
+
+The Dream World selector opens 25 boss arenas. The schematics show the challenge and rematch arrival points. Link tracking can open the current arena and display his position. Reimport your game and seed to add these views to a saved map. Ganondorf's arena and rematch show the 80 tiles from the original layout.
+
+Lon Lon Ranch is accessible from Hyrule Field at both ages. Talon's cucco minigame appears in the child view. Link tracking switches between the ranch and the field at the gate.
+
+## Track your progress
+
+Enable **Afficher la position de Link** (Show Link's position). This turns on **Mémoire du jeu** (Game memory) and reuses OotrR's tracking connection for the seed. **Suivre Link entre les zones** (Follow Link between areas) opens his current area whenever his scene or age changes. You can keep the marker visible with area following turned off. The app remembers that preference locally. The marker disappears if the game closes or the active seed changes.
+
+Click Link's marker on the Hyrule Map to open his current area and floor. You can also click the area name in the sidebar.
+
+Click **Choisir le dossier de sauvegardes…** (Choose save folder) and select the folder containing the game's saves. The app searches its subfolders and watches the latest `progress.sav` that the bundled OotrR 0.8.4 engine identifies as belonging to the seed. If the file is briefly unreadable, the map keeps the last verified state until the next read. If you open a saved map JSON with no local profile, also select `checks.json` from the complete seed folder.
+
+To use **Mémoire du jeu**, stop memory tracking in the separate OotrR tracker first if it is active. The map uses the first save for the seed to identify the current run. The tracking bar shows when memory tracking is active and whether chest status still depends on the save file. If the game closes or the active run changes, the app falls back to the recognized save. Memory access is read-only.
+
+The app remembers the save folder after validation. **Arrêter le suivi** (Stop tracking) turns off automatic reconnection. For checks that expose no usable signal, use the manual control in their details. Manual marks are stored separately for each save and seed.
+
+**Suivre l’âge sauvegardé** (Follow saved age) selects the Child or Adult view when the information is available from memory or the save file. Selecting an age manually pauses automatic switching. In Kakariko, this setting also picks the confirmed adult variant. Use the zone menu to pick the post-burning variant when the tracker has no signal for it.
+
+**Carte → Exporter le diagnostic…** (Map → Export diagnostic) exports check IDs and coordinates for troubleshooting. For loaded Field Atlas backgrounds, it reports markers that project outside the image or away from mapped features. It excludes the image, seed ID, and save file. The view list distinguishes verified, loading, pending, and unavailable backgrounds, as well as schematic and local plans. For an unavailable background, the report identifies whether the image is inaccessible or invalid, landmarks are missing, or alignment failed.
+
+## Local metadata
+
+Use **Carte → Ouvrir une carte enregistrée…** (Map → Open saved map) or run `python -m map_oot_rando map.json` to load the v1 format validated by `model.load_metadata`. Checks with no confirmed position remain searchable. When tracking is connected, it supplies check status.
+
+`metadata.export_scan` consumes labelled chest groups and additional sources from `oot_rando.game.extra_sources.scan_world`. The export command below uses the local OotrR scanner to read the NUP. Keep game resources out of commits and label test fixtures as synthetic.
+
+## Tests and Windows builds
 
 ```sh
 python -m unittest discover -s tests -v
 ```
 
-Sans écran, les tests Tk sont ignorés explicitement. Définir
-`MAP_REQUIRE_DISPLAY=1` pour exiger leur exécution (utilisé dans le workflow).
+Tk tests are skipped when no display is available. Set `MAP_REQUIRE_DISPLAY=1` to require them, as the Windows workflow does.
 
-Le développement se poursuit sur `dev`. Le workflow **Windows portable** lance
-les tests sur les PR qui touchent au code, aux tests ou au build. Sur `main`, il
-teste et construit automatiquement le dossier portable Windows x64. Un
-lancement manuel ou une PR dont le dernier commit se termine par `[preview]`
-produit aussi un build. Les versions distribuées sont publiées dans les Releases.
+Development takes place on `dev`. The **Windows portable** workflow runs tests on pull requests that touch code, tests, or build files. It runs the tests and builds the Windows x64 portable app automatically on `main`. A manual run or a pull request whose latest commit ends with `[preview]` also produces a build. Published versions are available under Releases.
 
-Voir [architecture](docs/ARCHITECTURE.md), [progression](docs/PROGRESS.md),
-[décisions](docs/DECISIONS.md) et [tests](docs/TESTING.md).
+[Architecture](docs/ARCHITECTURE.md) · [Progress](docs/PROGRESS.md) · [Decisions](docs/DECISIONS.md) · [Testing](docs/TESTING.md)
 
-Les artefacts de test restent disponibles 14 jours avec une connexion GitHub.
-[Voir les builds Windows x64](https://github.com/Hylieno/Map-oot-rando/actions/workflows/windows.yml)
+Test artifacts are available for 14 days and require a GitHub sign-in. [Windows x64 builds](https://github.com/Hylieno/Map-oot-rando/actions/workflows/windows.yml)
 
-## Importer sa seed dans la version portable Windows
+## Import a seed in the Windows portable app
 
-Extraire le ZIP et ouvrir `Map-oot-rando.exe`. **Importer mon jeu et ma seed…**
-ouvre un guide qui demande le fichier `.nup` du jeu contenant sa mise à jour, puis
-le `checks.json` du dossier de la seed OotrR. Garder `manifest.json` et
-`tracking.json` à côté de ce fichier pour le suivi. Cliquer sur **Importer la carte**
-lance le scan local. Python et le scanner OotrR sont inclus dans le build portable.
+Extract the ZIP and run `Map-oot-rando.exe`. **Importer mon jeu et ma seed…** opens a guide that asks for the game's updated `.nup` and the `checks.json` in the OotrR seed folder. Keep `manifest.json` and `tracking.json` beside `checks.json` for tracking. Click **Importer la carte** (Import map) to start the local scan. The portable app includes Python and the OotrR scanner.
 
-**Carte → Enregistrer la carte…** permet de rouvrir ce résultat plus tard sans
-recommencer le scan. L’illustration d’accueil est une création originale générée
-pour Map-oot-rando.
+Use **Carte → Enregistrer la carte…** (Map → Save map) to reopen the result later without rescanning the game. The welcome artwork is an original image generated for Map-oot-rando.
 
-## Exporter les points d'une seed OotrR en ligne de commande
+## Export OotrR check coordinates from the command line
 
-Dans une copie locale du [dépôt OotrR](https://github.com/Mozencaz/OotrR), sélectionner
-la révision `9bdc6d36dac7a659afd75441884f0ef3d25db4f2`. Installer ses dépendances
-dans votre environnement Python avec `python -m pip install -r /chemin/vers/OotrR/requirements.txt`.
+Check out revision `9bdc6d36dac7a659afd75441884f0ef3d25db4f2` in a local copy of the OotrR repository. Install its dependencies with `python -m pip install -r /path/to/OotrR/requirements.txt`. [OotrR repository](https://github.com/Mozencaz/OotrR)
 
-Depuis ce dépôt, lancer la commande avec le NUP local contenant le jeu et sa mise
-à jour, et le `checks.json` du dossier de la seed. Le suivi reconnaît
-la logique des seeds OotrR 0.8.0 et 0.8.4.
+From this repository, run the following commands with the updated local game NUP and the seed's `checks.json`. The tracker supports the logic in OotrR 0.8.0 and 0.8.4 seeds.
 
 ```sh
-python -m map_oot_rando.export --ootrr "OotrR" --nup "jeu.nup" --checks "seed/checks.json" --output "kokiri.json"
+python -m map_oot_rando.export --ootrr "OotrR" --nup "game.nup" --checks "seed/checks.json" --output "kokiri.json"
 python -m map_oot_rando kokiri.json
 ```
 
-L'exporteur crée un nouveau fichier et lit le jeu et le catalogue localement.
-La carte dessine les pièces et repères trouvés dans le repère X/Z. Une vue sans
-repères affiche la grille, y compris dans les anciens JSON. Réimporter le NUP et
-le catalogue actualise les positions d’une carte enregistrée et ajoute les
-marqueurs de chansons. Les checks sans position confirmée restent recherchables
-dans la liste.
+The exporter reads the game and catalogue locally and creates a new file. The map plots rooms and landmarks on the X/Z plane. Views without landmarks use a grid, including those in older JSON exports. Reimport the NUP and catalogue to refresh coordinates and add song markers to a saved map. Checks with unconfirmed positions remain searchable.
