@@ -1,5 +1,13 @@
 # Suivi du déclenchement des checks — 28 novembre 2026
 
+La préparation reconnaît le stock réduit de Kokiri masqué par
+l’indicateur de la seed et vérifie aussi la présence du marchand lié.
+Le test applique la modification OotrR puis vérifie le signal de
+l’étal actif. Les pots de Dodongo acceptent les définitions de butin
+héritées dans le pack. Le diagnostic précise pourquoi chaque étal,
+pot ou clé de cellule reste sans préparation lorsque sa ressource
+ne correspond pas au signal attendu.
+
 Le diagnostic de la seed préparée compte 569 signaux du mod et 248
 rejets de graphe de ramassage. La préparation accepte maintenant un
 graphe à plusieurs points d’entrée si une seule commande peut atteindre

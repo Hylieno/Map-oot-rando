@@ -158,6 +158,29 @@ class TriggerSeedTests(unittest.TestCase):
         raw[map_path] = byml({'Actors': [seller, *shelves, variant]})
         self.assertNotIn(ids[0], prepare_world_pickup_resources(tracking, [map_path], raw.__getitem__)[2])
 
+        from oot_rando.patching.qol_patches import KOKIRI_SHOP_FLAG, KOKIRI_SHOP_MAPS, open_kokiri_shop
+        from oot_rando.patching.soul_adapter import murmur3
+
+        kokiri = KOKIRI_SHOP_MAPS[0]
+        marker = 'RandoSeed.fixture'
+        original = {**shelves[0], 'Presence': {'FlagName': KOKIRI_SHOP_FLAG, 'IsNegation': False}}
+        short = {**variant, 'Presence': {'FlagName': KOKIRI_SHOP_FLAG, 'IsNegation': True}}
+        full_seller = {**seller, 'Gyaml': 'Npc_Kokiri_001_Shop_Child',
+                       'Links': [{'Name': 'ForSale', 'Dst': original['Hash']}]}
+        short_seller = {**seller, 'Gyaml': 'Npc_Kokiri_001_Shop_Child_ShortStock', 'Hash': codec.U64(15),
+                        'Presence': short['Presence'], 'Links': [{'Name': 'ForSale', 'Dst': short['Hash']}]}
+        raw[kokiri], _ = open_kokiri_shop(byml({'Actors': [full_seller, original, short_seller, short]}), marker)
+        ident = f'KokiriForest#shop#{actor}#0'
+        metadata = {'seed_marker': str(murmur3(marker)), 'checks': {ident: {'actor': actor}}}
+        changed, _, flags, _ = prepare_world_pickup_resources(metadata, [kokiri], raw.__getitem__)
+        self.assertEqual(flags, {ident: trigger_flag_name(ident)})
+        stock = codec.load(changed[kokiri])['root']['Actors']
+        self.assertNotEqual(stock[1]['Gyaml'], actor)
+        self.assertEqual(stock[3]['Gyaml'], actor)
+        self.assertEqual(stock[3]['Presence'], {'FlagName': marker, 'IsNegation': True})
+        metadata['seed_marker'] = '0'
+        self.assertEqual(prepare_world_pickup_resources(metadata, [kokiri], raw.__getitem__)[2], {})
+
     def test_placed_consumable_records_contact_before_capacity_check(self):
         import ainb
         from oot_rando.formats import byml_codec as codec
@@ -725,9 +748,12 @@ class TriggerSeedTests(unittest.TestCase):
                  'DefaultDungeonRoomIndex': 5}
         pots = [{'Gyaml': pot, 'Hash': codec.U64(key), 'Dynamic': drops} for key in pot_ids]
         pot_pack = {f'Actor/{pot}.engine__actor__ActorParam.bgyml': byml({'Components': {'DropRef': '?' + drop_path}}),
-                    drop_path: byml({'DropTableResourceList': ['?' + heart_table]}),
+                    drop_path: byml({'$parent': '?Component/DropParam/BasePot.bgyml'}),
+                    'Component/DropParam/BasePot.bgyml': byml({'DropTableResourceList': ['?' + heart_table]}),
                     heart_table: byml({'DropTableName': 'DropTable_Obj_Heart', 'SubTableList': ['?' + sub_table]}),
-                    sub_table: byml({'Items': [heart_drop]}), 'AI/Pot.root.ainb': b'original pot behavior'}
+                    sub_table: byml({'$parent': '?Drop/DropSubTable/BaseHeart.bgyml'}),
+                    'Drop/DropSubTable/BaseHeart.bgyml': byml({'Items': [heart_drop]}),
+                    'AI/Pot.root.ainb': b'original pot behavior'}
         blue_pack = sarc(raw['Pack/Actor/Obj_Heart.pack.zs'])
         blue_pack[f'Actor/{blue}.engine__actor__ActorParam.bgyml'] = blue_pack.pop(
             'Actor/Obj_Heart.engine__actor__ActorParam.bgyml')
@@ -746,6 +772,7 @@ class TriggerSeedTests(unittest.TestCase):
             self.assertEqual(placement['Dynamic']['DefaultDungeonRoomIndex'], 5)
             clone = sarc(changed[f'Pack/Actor/{alias}.pack.zs'])
             self.assertEqual(clone['AI/Pot.root.ainb'], pot_pack['AI/Pot.root.ainb'])
+            self.assertEqual(clone['Drop/DropSubTable/BaseHeart.bgyml'], pot_pack['Drop/DropSubTable/BaseHeart.bgyml'])
             aliased_drop, = (codec.load(value)['root']['Items'][0] for path, value in clone.items()
                              if path.startswith(f'Drop/DropSubTable/{alias}_'))
             heart_actor = Path(aliased_drop['DropActorName']).name.split('.')[0]
@@ -775,7 +802,9 @@ class TriggerSeedTests(unittest.TestCase):
             'AI/NativeKey.root.ainb': b'preserve native behavior',
         }
         key_checks = {key_ident: {'collection': None, 'logic': 'vanilla'}}
-        self.assertEqual(prepare_fortress_key_pickups(key_checks, {}.__getitem__), ({}, {}))
+        skipped = {}
+        self.assertEqual(prepare_fortress_key_pickups(key_checks, {}.__getitem__, skipped=skipped), ({}, {}))
+        self.assertEqual(skipped[key_ident], {'actor': key_actor, 'reason': 'missing_key_actor'})
         changed, flags = prepare_fortress_key_pickups(
             key_checks, {key_path: codec.build_sarc(key_pack)}.__getitem__)
         self.assertEqual(flags, {key_ident: trigger_flag_name(key_ident)})

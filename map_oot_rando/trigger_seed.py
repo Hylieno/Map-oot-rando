@@ -13,7 +13,7 @@ import shutil
 
 
 SEED_BACKUP = 'map-oot-rando-backup'
-PREPARATION_REVISION = 2
+PREPARATION_REVISION = 3
 DODONGO_HEART_TABLE_POTS = {
     'DodongoCavern#pots#10493525405478862270',
     'DodongoCavern#pots#2045413023280716382',
@@ -447,37 +447,52 @@ def clone_heart_table_pot(pack, components, alias, heart_alias):
     from oot_rando.game.item_forms import pack_path
     from oot_rando.patching.repeatable_adapter import ACTOR_DROP_TYPE
 
+    def inherited(document, key):
+        seen = set()
+        while True:
+            root = document['root']
+            if key in root:
+                return root[key]
+            parent = root.get('$parent')
+            path = pack_path(parent) if isinstance(parent, str) else None
+            if path not in pack or path in seen:
+                return None
+            seen.add(path)
+            document = codec.load(pack[path])
+
     drop_ref = components.get('DropRef')
     drop_path = pack_path(drop_ref) if isinstance(drop_ref, str) else None
     if drop_path not in pack:
         return None
     drop = codec.load(pack[drop_path])
-    refs = drop['root'].get('DropTableResourceList', ())
+    refs = inherited(drop, 'DropTableResourceList') or ()
     tables = [(i, codec.load(pack[path])) for i, ref in enumerate(refs)
               if (path := pack_path(ref)) in pack]
-    matches = [(i, table) for i, table in tables if table['root'].get('DropTableName') == 'DropTable_Obj_Heart']
+    matches = [(i, table) for i, table in tables if inherited(table, 'DropTableName') == 'DropTable_Obj_Heart']
     if len(tables) != len(refs) or len(matches) != 1:
         return None
     index, table = matches[0]
-    sub_refs = table['root'].get('SubTableList', ())
+    sub_refs = inherited(table, 'SubTableList') or ()
     if not sub_refs or any(pack_path(ref) not in pack for ref in sub_refs):
         return None
     members = {}
     new_refs = []
     for number, ref in enumerate(sub_refs):
         sub = codec.load(pack[pack_path(ref)])
-        items = sub['root'].get('Items', ())
+        items = deepcopy(inherited(sub, 'Items')) or ()
         if not items or any(item.get('DropActorName') != 'Work/Actor/Obj_Heart.engine__actor__ActorParam.gyml'
                             or item.get('Type') != ACTOR_DROP_TYPE for item in items):
             return None
         for item in items:
             item['DropActorName'] = f'Work/Actor/{heart_alias}.engine__actor__ActorParam.gyml'
+        sub['root']['Items'] = items
         new_ref = f'Work/Drop/DropSubTable/{alias}_{number}.game__drop__DropSubTable.gyml'
         new_refs.append(new_ref)
         members[pack_path(new_ref)] = codec.dump(sub)
     table['root']['SubTableList'] = new_refs
     table_ref = f'Work/Drop/DropTable/{alias}.game__drop__DropTable.gyml'
     members[pack_path(table_ref)] = codec.dump(table)
+    drop['root']['DropTableResourceList'] = list(refs)
     drop['root']['DropTableResourceList'][index] = table_ref
     component_path = f'Component/DropParam/{alias}.game__component__DropParam.bgyml'
     members[component_path] = codec.dump(drop)
@@ -495,8 +510,10 @@ def prepare_world_pickup_resources(tracking, map_paths, read_raw, *, skulltulas=
     from oot_rando.formats.byml_writer import patch_strings
     from oot_rando.formats.inspect_resources import Byml, sarc
     from oot_rando.game.item_forms import WORLD_CANONICAL, canonical_of, is_derived, pack_path, resolve_components
+    from oot_rando.patching.qol_patches import KOKIRI_SHOP_MAPS
     from oot_rando.patching.repeatable_adapter import EVENT_MEMBER, EVENT_PACK, LARGE_GET_TYPE, is_minor_reward
-    from oot_rando.patching.soul_adapter import RSDB_FILES
+    from oot_rando.patching.soul_adapter import RSDB_FILES, murmur3
+    from oot_rando.randomizer.randomizer_core import SEED_MARKER_PREFIX
 
     stock_sources = {'bushes': 'Obj_Plant_Grass_', 'pots': 'Obj_Pot_'}
     placed_kinds = ('gs', 'free', 'heart') if skulltulas else ('free', 'heart')
@@ -527,6 +544,11 @@ def prepare_world_pickup_resources(tracking, map_paths, read_raw, *, skulltulas=
     heart_table_pots = set()
     rejected = set()
     map_edits = {}
+
+    def skip_reward(ident, actor, reason):
+        if skipped is not None:
+            skipped[ident] = {'actor': actor, 'reason': reason}
+
     for path in sorted(set(map_paths)):
         _, folder, _ = path.split('/', 2)
         if folder not in folders:
@@ -536,8 +558,12 @@ def prepare_world_pickup_resources(tracking, map_paths, read_raw, *, skulltulas=
         seen = set()
         shop_variants = defaultdict(list)
         actors = Byml(raw).root.get('Actors', ())
-        shelves = {link.get('Dst') for seller in actors for link in seller.get('Links', ())
-                   if link.get('Name') == 'ForSale'} if shops else set()
+        sellers = defaultdict(list)
+        if shops:
+            for seller in actors:
+                for link in seller.get('Links', ()):
+                    if link.get('Name') == 'ForSale':
+                        sellers[link.get('Dst')].append(seller)
         for index, placement in enumerate(actors):
             key = placement.get('Hash')
             gyaml = placement.get('Gyaml')
@@ -559,10 +585,22 @@ def prepare_world_pickup_resources(tracking, map_paths, read_raw, *, skulltulas=
                                and actor == 'Obj_Rupee_Blue' and dynamic.get('Drop__DropTable') == 'DropTable_Obj_Heart')
             if ident in shops:
                 presence = placement.get('Presence') or {}
+                name = presence.get('FlagName') or ''
+                # OotrR keeps the short stock in the map for references, but
+                # hides both it and its seller when this seed starts.
+                if (path in KOKIRI_SHOP_MAPS and presence.get('IsNegation') is True
+                        and name.startswith(SEED_MARKER_PREFIX)
+                        and str(murmur3(name)) == tracking.get('seed_marker')
+                        and sellers[key]
+                        and all(seller.get('Gyaml') == 'Npc_Kokiri_001_Shop_Child_ShortStock'
+                                and (seller.get('Presence') or {}).get('FlagName') == name
+                                and seller['Presence'].get('IsNegation') is True for seller in sellers[key])):
+                    continue
                 variants = shop_variants[ident]
                 # Kokiri uses two stocks on opposite sides of the same story flag.
                 opposite = dict(presence, IsNegation=not presence.get('IsNegation', False))
-                if key not in shelves or (variants and (not presence.get('FlagName') or variants != [opposite])):
+                if not sellers[key] or (variants and (not name or variants != [opposite])):
+                    skip_reward(ident, actor, 'unverified_shop_variant')
                     rejected.add(ident)
                     continue
                 variants.append(presence)
@@ -603,10 +641,6 @@ def prepare_world_pickup_resources(tracking, map_paths, read_raw, *, skulltulas=
     originals = {}
     global_ai = None
     actors = {}
-
-    def skip_reward(ident, actor, reason):
-        if skipped is not None:
-            skipped[ident] = {'actor': actor, 'reason': reason}
 
     def load_actor(actor):
         if actor not in actors:
@@ -700,10 +734,13 @@ def prepare_world_pickup_resources(tracking, map_paths, read_raw, *, skulltulas=
         if not re.fullmatch(r'[A-Za-z0-9_]+', actor):
             raise ValueError(f'Nom de récompense invalide pour {ident}.')
         if not has_actor_rows(actor):
+            skip_reward(ident, actor, 'missing_actor_metadata')
             continue
         if ident in shops:
             pack, components = load_actor(actor)
             result = clone_shop_shelf(pack, actor, alias, flags[ident], components)
+            if result is None:
+                skip_reward(ident, actor, 'unsupported_shop_graph')
         else:
             result = clone_world_reward(alias, ident, actor)
         if result is None:
@@ -711,12 +748,16 @@ def prepare_world_pickup_resources(tracking, map_paths, read_raw, *, skulltulas=
         if ident in heart_table_pots:
             pot, heart = 'Obj_Pot_A_03', 'Obj_Heart'
             if not has_actor_rows(pot) or not has_actor_rows(heart):
+                skip_reward(ident, pot, 'missing_actor_metadata')
                 continue
             pot_alias, heart_alias = ('Obj_MapT_' + alias[-16:], 'Obj_MapH_' + alias[-16:])
             pack, components = load_actor(pot)
             pot_pack = clone_heart_table_pot(pack, components, pot_alias, heart_alias)
             heart_pack = clone_world_reward(heart_alias, ident, heart) if pot_pack else None
-            if pot_pack is None or heart_pack is None:
+            if pot_pack is None:
+                skip_reward(ident, pot, 'unsupported_heart_drop_table')
+                continue
+            if heart_pack is None:
                 continue
             register_pack(pot_alias, pot, pot_pack)
             register_pack(heart_alias, heart, heart_pack)
@@ -735,7 +776,7 @@ def prepare_world_pickup_resources(tracking, map_paths, read_raw, *, skulltulas=
     return resources, templates, {ident: flags[ident] for ident in applied}, member_sizes
 
 
-def prepare_fortress_key_pickups(checks, read_raw):
+def prepare_fortress_key_pickups(checks, read_raw, *, skipped=None):
     """Use a key actor's own pickup event for both its dropped and placed copies."""
     from oot_rando.formats import byml_codec
     from oot_rando.formats.inspect_resources import sarc
@@ -744,6 +785,11 @@ def prepare_fortress_key_pickups(checks, read_raw):
     from .metadata import GERUDO_JAIL_KEY_ACTORS
 
     resources, flags = {}, {}
+
+    def reject(ident, actor, reason):
+        if skipped is not None:
+            skipped[ident] = {'actor': actor, 'reason': reason}
+
     for (actor, _), ident in GERUDO_JAIL_KEY_ACTORS.items():
         record = checks.get(ident)
         if not record or record.get('collection') or record.get('logic') != 'vanilla':
@@ -753,17 +799,21 @@ def prepare_fortress_key_pickups(checks, read_raw):
             pack = sarc(read_raw(path))
             components = resolve_components(pack, actor, byml_codec)
         except (KeyError, ValueError, FileNotFoundError):
+            reject(ident, actor, 'missing_key_actor')
             continue
         ref = components.get('EventPerformerRef')
         performer_path = pack_path(ref) if ref else None
         if performer_path not in pack:
+            reject(ident, actor, 'missing_key_event_performer')
             continue
         performer = byml_codec.load(pack[performer_path])['root']
-        ain = re.fullmatch(r'Work/AI/Root/Event/([A-Za-z0-9_.]+\.ain)', performer.get('EventUniqueAin', ''))
+        ain = re.fullmatch(r'Work/AI/Root/Event/([A-Za-z0-9_.]+\.ain)', performer.get('EventUniqueAin') or '')
         if not performer.get('UseEventUniqueAin') or ain is None:
+            reject(ident, actor, 'key_has_no_private_pickup_graph')
             continue
         member = 'AI/' + ain[1] + 'b'
         if member not in pack:
+            reject(ident, actor, 'missing_key_pickup_graph')
             continue
         flag = trigger_flag_name(ident)
         patched = add_world_pickup_trigger(pack[member], None, flag)
@@ -771,6 +821,8 @@ def prepare_fortress_key_pickups(checks, read_raw):
             pack[member] = patched
             resources[path] = byml_codec.build_sarc(pack)
             flags[ident] = flag
+        else:
+            reject(ident, actor, 'unsupported_key_pickup_graph')
     return resources, flags
 
 
@@ -894,7 +946,7 @@ def _prepare_files(nup_path, source, manifest, tracking, skulltulas):
                      if path.startswith('Banc/') and path.endswith('.bcett.byml.zs')]
         resources, templates, extra_flags, new_sizes = prepare_world_pickup_resources(
             tracking, map_paths, read_raw, skulltulas=skulltulas, skipped=skipped)
-        key_resources, key_flags = prepare_fortress_key_pickups(tracking['checks'], read_raw)
+        key_resources, key_flags = prepare_fortress_key_pickups(tracking['checks'], read_raw, skipped=skipped)
         resources.update(key_resources)
         extra_flags.update(key_flags)
         other, flags = prepare_trigger_resources(manifest, tracking, read_raw, extra_flags)
