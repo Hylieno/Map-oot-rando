@@ -99,19 +99,23 @@ def write_save(path, *, linked=True, collected=False, bombs=False, child=None, b
 @unittest.skipUnless(find_spec('oot_rando'), 'Pinned OotrR sources not on PYTHONPATH')
 class SaveTrackingTests(unittest.TestCase):
     def test_catalogue_alias_shares_only_automatic_collection_and_crater_token_requires_known_flag(self):
-        alias = 'ap#Gerudo Training Ground Stalfos Chest'
-        chest = 'GerudoTrainingGround#13501407288943710656'
+        alias = 'ap#Gerudo Training Ground Near Scarecrow Chest'
+        chest = 'GerudoTrainingGround#9911316961118170383'
+        maze_key = 'ap#Gerudo Training Ground Freestanding Key'
+        maze_chest = 'GerudoTrainingGround#1883068192328530224'
         bean = 'ap#DMC GS Bean Patch'
         crate = 'ap#DMC GS Crate'
         bean_flag, crate_flag = 6397182598322965076, 18219295034534354574
-        ids = (alias, chest, bean, crate)
+        ids = (alias, chest, maze_key, maze_chest, bean, crate)
         with tempfile.TemporaryDirectory() as directory:
             folder = Path(directory)
-            store = StateStore(write_seed(folder, source_rewards={chest: (70, 'Test item', None)}), ids)
+            store = StateStore(write_seed(folder, source_rewards={
+                chest: (70, 'Test item', None), maze_chest: (71, 'Other item', None),
+            }), ids)
             catalogue = json.loads((folder / 'checks.json').read_bytes())
             tracking = json.loads((folder / 'tracking.json').read_bytes())
             manifest = json.loads((folder / 'manifest.json').read_bytes())
-            for ident in (alias, bean, crate):
+            for ident in (alias, maze_key, bean, crate):
                 catalogue['checks'].append({'id': ident, 'name': ident, 'region': 'Test'})
                 tracking['checks'][ident] = {'collection': None}
             tracking['known_bool64'].append(str(bean_flag))
@@ -134,15 +138,18 @@ class SaveTrackingTests(unittest.TestCase):
             self.assertEqual(update.rows[chest]['reward'], 'Test item')
             self.assertEqual(update.rows[alias]['source'], 'save')
             self.assertTrue(update.rows[alias]['completed'])
+            self.assertFalse(update.rows[maze_key]['completed'])
             self.assertEqual(update.rows[alias]['reward'], '')
             self.assertFalse(update.rows[alias]['untracked'])
             self.assertTrue(update.rows[bean]['observed'])
             self.assertFalse(update.rows[crate]['completed'])
             self.assertTrue(update.rows[crate]['untracked'])
 
-            write_save(save)
+            write_save(save, flags=(1071,))
             update = connection.refresh()
             self.assertFalse(update.rows[alias]['completed'])
+            self.assertTrue(update.rows[maze_key]['completed'])
+            self.assertEqual(update.rows[maze_key]['reward'], '')
             self.assertFalse(update.rows[bean]['completed'])
 
     def test_only_pickup_or_chest_opening_confirms_collection(self):

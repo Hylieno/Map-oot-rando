@@ -1,5 +1,13 @@
 # Suivi du déclenchement des checks — 28 novembre 2026
 
+Les deux dernières entrées sans position du Gymnase Gerudo reprennent
+le placement et le signal des coffres de la passerelle de l’épouvantail
+et de la porte du Chant du Temps. OotrR 0.8.5 nomme le coffre de
+l’épouvantail dans ses libellés. Le coffre de la porte porte la seule
+clé native du côté droit du labyrinthe. Le catalogue fourni contient
+les deux drapeaux d’ouverture. Les tests exercent les deux étages et
+vérifient que chaque entrée suit uniquement l’ouverture de son coffre.
+
 La préparation des deux pots de la salle 5 de Dodongo relie le rubis
 bleu et le cœur de leur table de butin au même check par pot. Elle
 conserve les règles de sélection et la probabilité de la table. Le

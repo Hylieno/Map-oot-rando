@@ -179,6 +179,10 @@ CATALOGUE_PLACEMENT_ALIASES = {
     'ap#Gerudo Training Ground Heavy Block Third Chest': 'GerudoTrainingGround#5329807728555596183',
     # The upper chest by the climbable wall and Lens of Truth panel at the maze entrance.
     'ap#Gerudo Training Ground Hidden Ceiling Chest': 'GerudoTrainingGround#4320448574091221496',
+    # OotrR labels room 8 chest 5 as GTG Near Scarecrow Chest.
+    'ap#Gerudo Training Ground Near Scarecrow Chest': 'GerudoTrainingGround#9911316961118170383',
+    # The maze's right side has one native key, inside the chest by the Song of Time door.
+    'ap#Gerudo Training Ground Freestanding Key': 'GerudoTrainingGround#1883068192328530224',
 }
 DUNGEON_ROOM_REGIONS = frozenset({'InsideJabuJabuBelly', 'InsideTheDekuTree', 'ForestTemple',
                                   'BottomOfTheWell', 'ShadowTemple', 'InsideGanonCastle', 'GerudoTrainingGround',
