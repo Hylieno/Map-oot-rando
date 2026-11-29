@@ -579,6 +579,8 @@ class TriggerSeedTests(unittest.TestCase):
             'Drop__DropActor': heart, 'Drop__DropTable': 'VariableDrop',
         }}]})
         self.assertFalse(prepare_world_pickup_resources(stock_tracking, maps, stock_raw.__getitem__)[2])
+        stock_raw[first_map] = byml({'Actors': [bush, bush]})
+        self.assertFalse(prepare_world_pickup_resources(stock_tracking, maps, stock_raw.__getitem__)[2])
 
         key_ident = 'ap#Hideout 1 Torch Jail Gerudo Key'
         key_actor = 'Obj_Dungeon_SmallKey_GerudoFortress_01'

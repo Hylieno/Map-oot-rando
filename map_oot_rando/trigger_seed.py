@@ -359,6 +359,7 @@ def prepare_world_pickup_resources(tracking, map_paths, read_raw, *, skulltulas=
             continue
         raw = read_raw(path)
         edits = []
+        seen = set()
         for index, placement in enumerate(Byml(raw).root.get('Actors', ())):
             key = placement.get('Hash')
             gyaml = placement.get('Gyaml')
@@ -372,11 +373,14 @@ def prepare_world_pickup_resources(tracking, map_paths, read_raw, *, skulltulas=
             actor = checks[ident]['actor']
             stock_source = stock_drops.get(ident)
             dynamic = placement.get('Dynamic') or {}
-            if stock_source and (not (gyaml or '').startswith(stock_source) or any(
-                    dynamic.get(key) not in (None, '', 'None')
-                    for key in ('Drop__DropTable', 'Drop__DropTableOverWrite'))):
+            if stock_source and (ident in seen or not (gyaml or '').startswith(stock_source) or any(
+                    dynamic.get(field) not in (None, '', 'None')
+                    for field in ('Drop__DropTable', 'Drop__DropTableOverWrite'))
+                    or any(field in dynamic for field in ('Drop__CheckActor', 'Drop__DropActor_Substitute',
+                                                           'GetEventName'))):
                 rejected.add(ident)
                 continue
+            seen.add(ident)
             is_drop = is_skulltula or stock_source is not None
             field = ('Dynamic', 'Drop__DropActor') if is_drop else ('Gyaml',)
             original = dynamic.get(field[-1]) if is_drop else gyaml
