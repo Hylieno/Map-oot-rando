@@ -1,5 +1,14 @@
 # Suivi du déclenchement des checks — 28 novembre 2026
 
+La préparation peut ajouter un signal de collecte aux pots et buissons
+qui conservent un consommable fixe d’origine. Elle vérifie l’identifiant
+du placement, le type de source, l’absence de table de butin et le graphe
+de ramassage. La préparation des clés de la forteresse Gerudo utilise le
+graphe privé de la clé lorsque le pack déclare un événement compatible.
+La scène confirme que ce même objet sert au drop et à la clé déjà posée
+dans la cellule. Des ressources synthétiques couvrent les deux chemins de
+préparation. Leur fonctionnement avec les packs du jeu reste à confirmer.
+
 Neuf entrées du catalogue peuvent reprendre l’état automatique de leur
 emplacement physique quand la seed contient les deux identifiants. Le
 tracker peut aussi lire le drapeau natif de ramassage des deux Skulltulas

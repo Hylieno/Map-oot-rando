@@ -12,7 +12,7 @@ import zlib
 
 from map_oot_rando.trigger_seed import (
     SEED_BACKUP, add_event_triggers, add_scrub_triggers, prepare_seed, prepare_seed_in_place,
-    prepare_world_pickup_resources, prepare_trigger_resources, trigger_flag_name,
+    prepare_fortress_key_pickups, prepare_world_pickup_resources, prepare_trigger_resources, trigger_flag_name,
 )
 
 
@@ -482,7 +482,7 @@ class TriggerSeedTests(unittest.TestCase):
         from oot_rando.game.tracking_metadata import GAMEDATA
         from oot_rando.patching.ap_mailbox import ainb_to_binary
         from oot_rando.patching.randomize_kokiri import RESTBL
-        from oot_rando.patching.repeatable_adapter import EVENT_MEMBER, EVENT_PACK
+        from oot_rando.patching.repeatable_adapter import EVENT_MEMBER, EVENT_PACK, LARGE_GET_TYPE
         from oot_rando.patching.soul_adapter import RSDB_FILES, murmur3
         from oot_rando.randomizer.artifact import read_artifact
 
@@ -532,7 +532,8 @@ class TriggerSeedTests(unittest.TestCase):
                 'AllDataSaveSize': 16, 'AllDataSaveOffset': 16, 'SaveDataSize': [16], 'SaveDataOffsetPos': [16],
             }}),
         }
-        for actor in (reward, native):
+        heart = 'Obj_Heart'
+        for actor in (reward, native, heart):
             raw[f'Pack/Actor/{actor}.pack.zs'] = codec.build_sarc({
                 f'Actor/{actor}.engine__actor__ActorParam.bgyml': byml({'Components': {
                     'AIInfoRef': '?AI/Token.bgyml', 'PouchContentRef': '?Component/Reward.bgyml',
@@ -541,7 +542,7 @@ class TriggerSeedTests(unittest.TestCase):
                 'Component/Reward.bgyml': byml({'PouchActor': 'unchanged'}),
             })
         for table, path in RSDB_FILES.items():
-            actors = (reward,) if table == 'PouchActorInfo' else tuple(sorted((reward, native)))
+            actors = (reward,) if table == 'PouchActorInfo' else tuple(sorted((reward, native, heart)))
             raw[path] = byml([{'__RowId': actor, 'Unchanged': actor} for actor in actors])
         allocations = sorted(zlib.crc32(path.removesuffix('.zs').encode()) for path in raw)
         raw[RESTBL] = b'RESTBL' + struct.pack('<IIII', 1, 160, len(allocations), 0) + b''.join(
@@ -555,6 +556,55 @@ class TriggerSeedTests(unittest.TestCase):
         wrong[first_map] = byml({'Actors': [{**spider, 'Dynamic': {'Drop__DropActor': native}}]})
         _, _, partial, _ = prepare_world_pickup_resources(tracking, maps, wrong.__getitem__)
         self.assertEqual(set(partial), {token})
+
+        stock_id = 'KokiriForest#bushes#76'
+        stock_tracking = {'checks': {stock_id: {'collection': None, 'logic': 'junk', 'actor': heart}}}
+        bush = {'Gyaml': 'Obj_Plant_Grass_A_01_Respawn', 'Hash': codec.U64(76),
+                'Dynamic': {'Drop__DropActor': heart}}
+        stock_raw = {**raw, first_map: byml({'Actors': [bush]})}
+        changed, templates, flags, _ = prepare_world_pickup_resources(
+            stock_tracking, maps, stock_raw.__getitem__, skulltulas=False)
+        self.assertEqual(flags, {stock_id: trigger_flag_name(stock_id)})
+        [clone_path] = templates
+        clone_actor = Path(clone_path).name.removesuffix('.pack.zs')
+        [rewritten_bush] = codec.load(changed[first_map])['root']['Actors']
+        self.assertEqual(rewritten_bush, {**bush, 'Dynamic': {'Drop__DropActor': clone_actor}})
+        pack = sarc(changed[clone_path])
+        pouch = next(value for path, value in pack.items() if path.startswith('Component/PouchContentParam/'))
+        self.assertEqual(codec.load(pouch)['root'], {
+            'PouchActor': 'unchanged', 'GetType': LARGE_GET_TYPE,
+            'PlayGetEventManyTimes': True, 'IsPlayGetEventPouchMax': True,
+        })
+        stock_raw[first_map] = byml({'Actors': [{**bush, 'Dynamic': {
+            'Drop__DropActor': heart, 'Drop__DropTable': 'VariableDrop',
+        }}]})
+        self.assertFalse(prepare_world_pickup_resources(stock_tracking, maps, stock_raw.__getitem__)[2])
+
+        key_ident = 'ap#Hideout 1 Torch Jail Gerudo Key'
+        key_actor = 'Obj_Dungeon_SmallKey_GerudoFortress_01'
+        key_path = f'Pack/Actor/{key_actor}.pack.zs'
+        key_member = 'AI/JailKey.event.root.ainb'
+        key_performer = 'Component/KeyPerformer.bgyml'
+        key_pack = {
+            f'Actor/{key_actor}.engine__actor__ActorParam.bgyml':
+                byml({'Components': {'EventPerformerRef': '?' + key_performer}}),
+            key_performer: byml({'UseEventUniqueAin': True,
+                                 'EventUniqueAin': 'Work/AI/Root/Event/JailKey.event.root.ain'}),
+            key_member: graph,
+            'AI/NativeKey.root.ainb': b'preserve native behavior',
+        }
+        key_checks = {key_ident: {'collection': None, 'logic': 'vanilla'}}
+        self.assertEqual(prepare_fortress_key_pickups(key_checks, {}.__getitem__), ({}, {}))
+        changed, flags = prepare_fortress_key_pickups(
+            key_checks, {key_path: codec.build_sarc(key_pack)}.__getitem__)
+        self.assertEqual(flags, {key_ident: trigger_flag_name(key_ident)})
+        patched = sarc(changed[key_path])
+        self.assertEqual({k: v for k, v in patched.items() if k != key_member},
+                         {k: v for k, v in key_pack.items() if k != key_member})
+        pickup = ainb.AINB.from_binary(patched[key_member]).as_dict()
+        self.assertEqual(pickup['Filename'], 'Token.root')
+        self.assertEqual(pickup['Nodes'][-1]['Plugs']['Child'],
+                         [{'Node Index': 2, 'Name': ''}, {'Node Index': 0, 'Name': ''}])
 
         with TemporaryDirectory() as directory:
             folder = Path(directory)

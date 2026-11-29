@@ -282,8 +282,8 @@ def add_private_pickup_trigger(raw, filename, collection, canonical, flag):
     return binary
 
 
-def add_skulltula_pickup_trigger(raw, filename, flag):
-    """Set a flag on entry to the token's private pickup event."""
+def add_world_pickup_trigger(raw, filename, flag, *, optional=False):
+    """Set a flag on entry to a world reward's pickup event."""
     import ainb
     from oot_rando.patching.ap_mailbox import ainb_to_binary
     from oot_rando.patching.repeatable_adapter import _flag_setter, stable_guid
@@ -295,7 +295,9 @@ def add_skulltula_pickup_trigger(raw, filename, flag):
     if (document['Version'] != 0x408 or len(commands) != 1
             or not 0 <= commands[0]['Root Node Index'] < len(nodes)
             or sum(node['Name'] == 'OneShotPouchContentPushToPouchOwnInEvent' for node in nodes) != 1):
-        raise ValueError('Graphe de ramassage de Skulltula inattendu.')
+        if optional:
+            return None
+        raise ValueError('Graphe de ramassage de récompense inattendu.')
     root = nodes[commands[0]['Root Node Index']]
     root_flags = root['Flags']
     root['Flags'] = [value for value in root_flags if value != 'Is Root Node']
@@ -310,12 +312,13 @@ def add_skulltula_pickup_trigger(raw, filename, flag):
         'Plugs': {'Child': [{'Node Index': child['Node Index'], 'Name': ''} for child in (setter, root)]},
     })
     commands[0]['Root Node Index'] = index
-    document['Filename'] = filename
+    if filename is not None:
+        document['Filename'] = filename
     patched = ainb.AINB.from_dict(document)
     patched.blackboard = script.blackboard
     binary = patched.to_binary() if script.blackboard else ainb_to_binary(document)
     if ainb.AINB.from_binary(binary).as_dict() != document:
-        raise ValueError('Le graphe de Skulltula diffère après relecture.')
+        raise ValueError('Le graphe de ramassage diffère après relecture.')
     return binary
 
 
@@ -328,10 +331,19 @@ def prepare_world_pickup_resources(tracking, map_paths, read_raw, *, skulltulas=
     from oot_rando.patching.repeatable_adapter import EVENT_MEMBER, EVENT_PACK, LARGE_GET_TYPE, is_minor_reward
     from oot_rando.patching.soul_adapter import RSDB_FILES
 
+    stock_sources = {'bushes': 'Obj_Plant_Grass_', 'pots': 'Obj_Pot_'}
+    placed_kinds = ('gs', 'free', 'heart') if skulltulas else ('free', 'heart')
     checks = {}
+    stock_drops = {}
     for ident, record in tracking['checks'].items():
-        match = re.fullmatch(r'([A-Za-z0-9_]+)#(gs|free|heart)#([0-9]+)', ident)
-        if (match and (match[2] != 'gs' or skulltulas) and record.get('actor')
+        match = re.fullmatch(r'([A-Za-z0-9_]+)#(gs|free|heart|bushes|pots)#([0-9]+)', ident)
+        if not match or not (actor := record.get('actor')):
+            continue
+        if (match[2] in stock_sources and record.get('logic') == 'junk' and not record.get('collection')
+                and actor in WORLD_CANONICAL and is_minor_reward(WORLD_CANONICAL[actor])):
+            stock_drops[ident] = stock_sources[match[2]]
+            checks[ident] = record
+        elif (match[2] in placed_kinds
                 and record.get('collection') == {'type': 'bool64', 'hash': match[3]}):
             checks[ident] = record
     resources, templates, flags, member_sizes = {}, {}, {}, {}
@@ -351,15 +363,23 @@ def prepare_world_pickup_resources(tracking, map_paths, read_raw, *, skulltulas=
             key = placement.get('Hash')
             gyaml = placement.get('Gyaml')
             is_skulltula = gyaml == 'Enemy_Skulltula_Gold'
-            kinds = ('gs',) if is_skulltula else ('free', 'heart')
+            kinds = ('gs',) if is_skulltula else ('free', 'heart', *stock_sources)
             matching = [f'{folder}#{kind}#{key}' for kind in kinds if f'{folder}#{kind}#{key}' in checks]
             if len(matching) != 1:
                 rejected.update(matching)
                 continue
             ident, = matching
             actor = checks[ident]['actor']
-            field = ('Dynamic', 'Drop__DropActor') if is_skulltula else ('Gyaml',)
-            original = (placement.get('Dynamic') or {}).get(field[-1]) if is_skulltula else gyaml
+            stock_source = stock_drops.get(ident)
+            dynamic = placement.get('Dynamic') or {}
+            if stock_source and (not (gyaml or '').startswith(stock_source) or any(
+                    dynamic.get(key) not in (None, '', 'None')
+                    for key in ('Drop__DropTable', 'Drop__DropTableOverWrite'))):
+                rejected.add(ident)
+                continue
+            is_drop = is_skulltula or stock_source is not None
+            field = ('Dynamic', 'Drop__DropActor') if is_drop else ('Gyaml',)
+            original = dynamic.get(field[-1]) if is_drop else gyaml
             if (original if original is not None or not is_skulltula else 'Obj_Token_Gold') != actor:
                 rejected.add(ident)
                 continue
@@ -382,8 +402,9 @@ def prepare_world_pickup_resources(tracking, map_paths, read_raw, *, skulltulas=
     global_ai = None
     applied = set()
     for alias, (ident, actor) in aliases.items():
+        stock = ident in stock_drops
         if not re.fullmatch(r'[A-Za-z0-9_]+', actor):
-            raise ValueError(f'Nom de récompense de Skulltula invalide pour {ident}.')
+            raise ValueError(f'Nom de récompense invalide pour {ident}.')
         source = f'Pack/Actor/{actor}.pack.zs'
         param = f'Actor/{actor}.engine__actor__ActorParam.bgyml'
         if actor not in originals:
@@ -396,14 +417,20 @@ def prepare_world_pickup_resources(tracking, map_paths, read_raw, *, skulltulas=
             if performer.get('UseEventUniqueAin'):
                 root_ref = re.fullmatch(r'Work/AI/Root/Event/([A-Za-z0-9_.]+\.ain)', performer['EventUniqueAin'])
                 if not root_ref:
-                    raise ValueError(f'Référence au ramassage de Skulltula inattendue pour {ident}.')
+                    if stock:
+                        continue
+                    raise ValueError(f'Référence au ramassage inattendue pour {ident}.')
                 member = 'AI/' + root_ref[1] + 'b'
             if member in pack:
                 graph = pack[member]
             else:
                 if global_ai is None:
                     global_ai = sarc(read_raw(EVENT_PACK))
-                graph = global_ai[member]
+                graph = global_ai.get(member)
+                if graph is None and stock:
+                    continue
+                if graph is None:
+                    raise KeyError(member)
             pouch_ref = components.get('PouchContentRef')
             pouch_path = pack_path(pouch_ref) if pouch_ref else None
             if pouch_path not in pack:
@@ -420,7 +447,10 @@ def prepare_world_pickup_resources(tracking, map_paths, read_raw, *, skulltulas=
         pouch_param = f'Component/PouchContentParam/{alias}.game__component__PouchContentParam.bgyml'
         ai = f'AI/{filename}.ainb'
         actor_param = f'Actor/{alias}.engine__actor__ActorParam.bgyml'
-        clone[ai] = add_skulltula_pickup_trigger(graph, filename, flags[ident])
+        patched = add_world_pickup_trigger(graph, filename, flags[ident], optional=stock)
+        if patched is None:
+            continue
+        clone[ai] = patched
         clone[event_param] = byml_codec.dump({'endian': '<', 'version': 7, 'root': {
             '$parent': 'Work/Component/EventPerformerParam/PouchContent_PickUpItem.engine__component__EventPerformerParam.gyml',
             **performer, 'AlwaysEventMember': True, 'UseEventUniqueAin': True,
@@ -461,6 +491,45 @@ def prepare_world_pickup_resources(tracking, map_paths, read_raw, *, skulltulas=
         document['root'].sort(key=lambda row: row['__RowId'])
         resources[path] = byml_codec.dump(document)
     return resources, templates, {ident: flags[ident] for ident in applied}, member_sizes
+
+
+def prepare_fortress_key_pickups(checks, read_raw):
+    """Use a key actor's own pickup event for both its dropped and placed copies."""
+    from oot_rando.formats import byml_codec
+    from oot_rando.formats.inspect_resources import sarc
+    from oot_rando.game.item_forms import pack_path, resolve_components
+
+    from .metadata import GERUDO_JAIL_KEY_ACTORS
+
+    resources, flags = {}, {}
+    for (actor, _), ident in GERUDO_JAIL_KEY_ACTORS.items():
+        record = checks.get(ident)
+        if not record or record.get('collection') or record.get('logic') != 'vanilla':
+            continue
+        path = f'Pack/Actor/{actor}.pack.zs'
+        try:
+            pack = sarc(read_raw(path))
+            components = resolve_components(pack, actor, byml_codec)
+        except (KeyError, ValueError, FileNotFoundError):
+            continue
+        ref = components.get('EventPerformerRef')
+        performer_path = pack_path(ref) if ref else None
+        if performer_path not in pack:
+            continue
+        performer = byml_codec.load(pack[performer_path])['root']
+        ain = re.fullmatch(r'Work/AI/Root/Event/([A-Za-z0-9_.]+\.ain)', performer.get('EventUniqueAin', ''))
+        if not performer.get('UseEventUniqueAin') or ain is None:
+            continue
+        member = 'AI/' + ain[1] + 'b'
+        if member not in pack:
+            continue
+        flag = trigger_flag_name(ident)
+        patched = add_world_pickup_trigger(pack[member], None, flag, optional=True)
+        if patched is not None:
+            pack[member] = patched
+            resources[path] = byml_codec.build_sarc(pack)
+            flags[ident] = flag
+    return resources, flags
 
 
 def prepare_trigger_resources(manifest, tracking, read_raw, extra_flags=None):
@@ -588,6 +657,9 @@ def _prepare_files(nup_path, source, manifest, tracking, skulltulas):
                      if path.startswith('Banc/') and path.endswith('.bcett.byml.zs')]
         resources, templates, extra_flags, new_sizes = prepare_world_pickup_resources(
             tracking, map_paths, read_raw, skulltulas=skulltulas)
+        key_resources, key_flags = prepare_fortress_key_pickups(tracking['checks'], read_raw)
+        resources.update(key_resources)
+        extra_flags.update(key_flags)
         other, flags = prepare_trigger_resources(manifest, tracking, read_raw, extra_flags)
         resources.update(other)
         encoded = {path: recompress(resources[path], original(template), compression)

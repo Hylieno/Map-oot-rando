@@ -159,7 +159,7 @@ class SaveConnection:
                         state.update(completed=True, source='instrumented_trigger')
                     elif ident in self.native_pickups:
                         state.update(completed=True, source='save', observed=True)
-                if ident in self.native_pickup_flags:
+                if ident in self.native_pickup_flags or ident in self.trigger_flags:
                     state['untracked'] = False
                 if target := self.collection_aliases.get(ident):
                     original = self.check_state(target)
