@@ -23,6 +23,12 @@ DODONGO_HEART_TABLE_POTS = {
 class NoCompatibleTriggers(ValueError):
     """The seed can still be imported with its native tracking indicators."""
 
+
+def _is_prepared(tracking):
+    revision = tracking.get('preparation_revision')
+    return bool(tracking.get('trigger_flags')) or (type(revision) is int and revision > 0)
+
+
 def _can_upgrade_preparation(source, tracking):
     revision = tracking.get('preparation_revision') or 0
     return (type(revision) is int and revision < PREPARATION_REVISION
@@ -46,7 +52,7 @@ def preparation_status(checks_path):
         if (not manifest.get('seed_id') or catalogue['seed_id'] != manifest['seed_id']
                 or tracking['seed_id'] != manifest['seed_id']
                 or manifest['tracking']['sha256'] != sha256(raw).hexdigest()
-                or not tracking.get('trigger_flags')):
+                or not _is_prepared(tracking)):
             return 'unprepared'
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return 'unprepared'
@@ -998,7 +1004,7 @@ def _prepare_files(nup_path, source, manifest, tracking, skulltulas):
 
     if not manifest.get('tracking') or GAMEDATA not in manifest['files']:
         raise ValueError('La préparation nécessite un mod OotrR complet avec données de suivi.')
-    if tracking.get('trigger_flags'):
+    if _is_prepared(tracking):
         raise ValueError('Cette seed contient déjà des indicateurs de déclenchement.')
     nup = Nup(nup_path)
     files = manifest['files']
@@ -1015,23 +1021,33 @@ def _prepare_files(nup_path, source, manifest, tracking, skulltulas):
             return nup.read(members[path])
 
         def read_raw(path):
-            return decompress(original(path), compression)
+            data = original(path)
+            # Standalone logic and BYML resources can be stored uncompressed.
+            if path.endswith('.zs') or data.startswith(b'\x28\xb5\x2f\xfd'):
+                return decompress(data, compression)
+            return data
 
         map_paths = [path for path in members.keys() | files.keys()
                      if path.startswith('Banc/') and path.endswith('.bcett.byml.zs')]
         resources, templates, extra_flags, new_sizes = prepare_world_pickup_resources(
             tracking, map_paths, read_raw, skulltulas=skulltulas, skipped=skipped)
-        for ident, ref in fortress_key_collections(tracking['checks'], read_raw).items():
+        native = fortress_key_collections(tracking['checks'], read_raw)
+        for ident, ref in native.items():
             tracking['checks'][ident]['collection'] = ref
         key_resources, key_flags = prepare_fortress_key_pickups(tracking['checks'], read_raw, skipped=skipped)
         resources.update(key_resources)
         extra_flags.update(key_flags)
-        other, flags = prepare_trigger_resources(manifest, tracking, read_raw, extra_flags)
-        resources.update(other)
+        try:
+            other, flags = prepare_trigger_resources(manifest, tracking, read_raw, extra_flags)
+            resources.update(other)
+        except NoCompatibleTriggers:
+            if not native:
+                raise
+            flags = {}
         encoded = {path: recompress(resources[path], original(template), compression)
                    for path, template in templates.items()}
         existing = {path: raw for path, raw in resources.items() if path not in templates}
-        if RESTBL in files or templates or skulltulas:
+        if (existing or templates) and (RESTBL in files or templates or skulltulas):
             rest = read_raw(RESTBL)
             for path, template in templates.items():
                 new_sizes[path] = max((len(resources[path]) + 8191) & ~4095, allocation(rest, template) or 0)
@@ -1239,10 +1255,10 @@ def prepare_seed_in_place(nup_path, source):
             else:
                 _rollback_seed(source, upgrade, temporary)
         manifest, tracking = _seed_metadata(source)
-        if tracking.get('trigger_flags'):
+        if _is_prepared(tracking):
             if _can_upgrade_preparation(source, tracking):
                 return _rebuild_prepared_seed(nup_path, source, backup, temporary, manifest)
-            return len(tracking['trigger_flags']), False
+            return len(tracking.get('trigger_flags', {})), False
         if backup.exists():
             raise ValueError(f'Un dossier de sauvegarde existe déjà : {backup}')
         known_files = {'manifest.json', 'tracking.json'} | {f'romfs/{name}' for name in manifest['files']}

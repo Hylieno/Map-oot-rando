@@ -57,11 +57,15 @@ def pickup_capacity_graph(filename, collection, canonical, *, minor=False):
                      'Pinned OotrR and binary format readers are required')
 class TriggerSeedTests(unittest.TestCase):
     def test_fortress_uses_distinct_saved_pickup_flags_from_the_matching_cell_scripts(self):
+        import zstandard
         from oot_rando.formats import byml_codec as codec
         from oot_rando.game.tracking_metadata import GAMEDATA
         from oot_rando.patching.ap_mailbox import ainb_to_binary
         from oot_rando.patching.soul_adapter import murmur3
         from map_oot_rando.metadata import GERUDO_JAIL_KEY_ACTORS
+        from map_oot_rando.save_tracking import collection_diagnostic
+        from map_oot_rando.trigger_seed import preparation_status
+        from test_save_tracking import write_seed
 
         def byml(root):
             return codec.dump({'endian': '<', 'version': 7, 'root': root})
@@ -97,6 +101,42 @@ class TriggerSeedTests(unittest.TestCase):
         })
         raw[GAMEDATA] = byml({'Data': {'Bool': records}})
         self.assertEqual(fortress_key_collections(checks, raw.__getitem__), expected)
+        with TemporaryDirectory() as directory:
+            source = Path(directory)
+            seed_id = write_seed(source)
+            manifest_path = source / 'manifest.json'
+            manifest = json.loads(manifest_path.read_bytes())
+            tracking_path = source / 'tracking.json'
+            tracking = json.loads(tracking_path.read_bytes())
+            tracking['checks'].update(checks)
+            payload = json.dumps(tracking).encode()
+            tracking_path.write_bytes(payload)
+            manifest['tracking']['sha256'] = sha256(payload).hexdigest()
+            checks_path = source / 'checks.json'
+            checks_path.write_text(json.dumps({'seed_id': seed_id, 'checks': [
+                {'id': ident, 'name': ident, 'region': 'Gerudo Fortress'} for ident in checks
+            ]}), encoding='utf-8')
+            # The schema already contains the four flags. Preparation should
+            # update the catalogue's tracking without rewriting that resource.
+            compressor = zstandard.ZstdCompressor()
+            encoded = {path: compressor.compress(binary) if path.endswith('.zs') else binary
+                       for path, binary in raw.items()}
+            data = encoded[GAMEDATA]
+            gamedata = source / 'romfs' / GAMEDATA
+            gamedata.parent.mkdir()
+            gamedata.write_bytes(data)
+            manifest['files'][GAMEDATA] = {'size': len(data), 'sha256': sha256(data).hexdigest()}
+            manifest_path.write_text(json.dumps(manifest), encoding='utf-8')
+            with (patch('oot_rando.formats.inspect_nup.Nup') as nup,
+                  patch('oot_rando.formats.inspect_resources.dictionaries', return_value={}),
+                  patch('oot_rando.patching.randomize_kokiri.check_supported_game'),
+                  patch('oot_rando.game.world_maps.effective_members', return_value={path: path for path in raw})):
+                nup.return_value.read.side_effect = encoded.__getitem__
+                self.assertEqual(prepare_seed_in_place('fixture.nup', source), (0, True))
+            self.assertEqual(preparation_status(checks_path), 'prepared')
+            self.assertEqual(prepare_seed_in_place('unused.nup', source), (0, False))
+            self.assertEqual(collection_diagnostic(source, seed_id)['counts'], {'native': 4})
+            self.assertEqual(gamedata.read_bytes(), data)
         records[3]['DefaultValue'] = True
         raw[GAMEDATA] = byml({'Data': {'Bool': records}})
         self.assertEqual(fortress_key_collections(checks, raw.__getitem__), {})
