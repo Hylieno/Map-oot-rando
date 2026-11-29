@@ -824,7 +824,7 @@ class TriggerSeedTests(unittest.TestCase):
 
                 def validate_upgrade(directory):
                     revision = json.loads((directory / 'tracking.json').read_bytes()).get('preparation_revision')
-                    if directory == source and revision == trigger_seed.PREPARATION_REVISION:
+                    if directory.resolve() == source.resolve() and revision == trigger_seed.PREPARATION_REVISION:
                         raise KeyboardInterrupt
                     return read_artifact(directory)
 
