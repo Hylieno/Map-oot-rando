@@ -19,7 +19,7 @@ from .import_dialog import ImportDialog
 from .model import Location, REGION_NAMES, SURFACE_MIN_Y, load_metadata, resource_region, select
 from .state import StateStore
 from .save_profiles import SaveProfiles, local_tracker_dir
-from .save_tracking import SaveConnection, SaveUpdate, apply_save_update
+from .save_tracking import SaveConnection, SaveUpdate, apply_save_update, collection_diagnostic
 from .trigger_seed import SEED_BACKUP, commerce_diagnostic, prepare_seed, prepare_seed_in_place
 from .scene import (BURNT_VILLAGE, CASTLE_COURT, DAMPE_ROUTES, DREAM_BATTLE_VIEWS, DREAM_SCENE_VIEWS,
                     DUNGEON_ATLAS_KEYS, DUNGEON_FLOORS,
@@ -817,6 +817,11 @@ class MapApplication:
         diagnostic = {key: self.document[key] for key in (
             'schema_version', 'region', 'regions', 'upstream_revision', 'provenance',
             'locations', 'scenes', 'diagnostics', 'map_capture_candidates') if key in self.document}
+        if self.seed_folder is not None:
+            try:
+                diagnostic['collection_tracking'] = collection_diagnostic(self.seed_folder, self.store.seed_id)
+            except (OSError, ValueError, KeyError, TypeError, ImportError):
+                diagnostic['collection_tracking'] = {'status': 'unavailable'}
         if self.imported_nup is not None:
             try:
                 diagnostic['commerce'] = commerce_diagnostic(self.imported_nup, self.seed_folder)

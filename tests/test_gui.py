@@ -407,11 +407,16 @@ class GuiTests(unittest.TestCase):
 
         with TemporaryDirectory() as folder:
             path = Path(folder) / 'diagnostic.json'
-            with patch('map_oot_rando.gui.filedialog.asksaveasfilename', return_value=path):
+            app.seed_folder = Path(folder)
+            report = {'status': 'available', 'counts': {'native': 1}, 'checks': {'fixture': {'signal': 'native'}}}
+            with (patch('map_oot_rando.gui.filedialog.asksaveasfilename', return_value=path),
+                  patch('map_oot_rando.gui.collection_diagnostic', return_value=report) as tracking):
                 app.save_diagnostic()
+            tracking.assert_called_once_with(Path(folder), app.store.seed_id)
             diagnostic = json.loads(path.read_text(encoding='utf-8'))
 
         self.assertNotIn('aerial', diagnostic)
+        self.assertEqual(diagnostic['collection_tracking'], report)
         self.assertEqual(set(diagnostic['atlas_coverage']), {resource})
         coverage = diagnostic['atlas_coverage'][resource]
         self.assertEqual(coverage['image_size'], [100, 100])

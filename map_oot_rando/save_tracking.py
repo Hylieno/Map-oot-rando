@@ -1,4 +1,5 @@
 """Read-only connection to the pinned OotrR save tracker."""
+from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -90,13 +91,97 @@ def chest_opening_checks(metadata, manifest):
             and checks.get(record['id'], {}).get('collection') == {'type': 'bool', 'hash': str(murmur3(record['flag']))}}
 
 
+@dataclass(frozen=True)
+class CollectionSignals:
+    catalogue_ids: set[str]
+    native: set[str]
+    spawn_collections: dict[str, str]
+    trigger_flags: dict[str, int]
+    native_pickup_flags: dict[str, int]
+    aliases: dict[str, str]
+    break_flags: dict[str, int]
+
+
+def collection_signals(metadata, catalogue_ids):
+    """Resolve the signals that both the tracker and the diagnostic can trust."""
+    from oot_rando.game.extra_sources import SCRUB_GIFTS
+    from oot_rando.patching.soul_adapter import murmur3
+
+    checks = metadata['checks']
+    known = set(metadata.get('known_bool64', ()))
+    drop_flags = repeatable_drop_collections(metadata)
+    spawn_collections = {ident: key for ident, (key, on_spawn) in drop_flags.items() if on_spawn}
+    pickup_triggers = metadata.get('pickup_triggers') is True
+    reward_triggers = metadata.get('reward_triggers') is True
+    early_rewards = {ident for _, _, ident in event_collection_hooks(metadata)}
+    early_rewards.update('scrub#' + location for location, _, _, _ in SCRUB_GIFTS)
+    triggers = {ident: key for ident, key in metadata.get('trigger_flags', {}).items()
+                if ident in catalogue_ids and type(key) is int and key == murmur3(trigger_flag_name(ident))
+                and (pickup_triggers or ident not in drop_flags and '#gs#' not in ident)
+                and (reward_triggers or ident not in early_rewards)}
+    native = set()
+    for ident in catalogue_ids - spawn_collections.keys():
+        ref = checks.get(ident, {}).get('collection') or {}
+        if ref.get('type') == 'bool' or (ref.get('type') == 'bool64' and ref.get('hash') in known):
+            native.add(ident)
+    # Vanilla crater tokens record the owner only after Link takes the token.
+    pickups = {ident: key for (_, key), ident in CRATER_CHILD_SKULLTULAS.items()
+               if ident in catalogue_ids and str(key) in known
+               and not checks.get(ident, {}).get('collection') and ident not in triggers}
+    aliases = {ident: target for ident, target in CATALOGUE_PLACEMENT_ALIASES.items()
+               if ident in catalogue_ids and not checks.get(ident, {}).get('collection') and ident not in triggers
+               and (target in native or target in triggers)}
+    return CollectionSignals(catalogue_ids, native, spawn_collections, triggers, pickups, aliases,
+                             source_break_flags(metadata))
+
+
+def collection_diagnostic(seed_folder, seed_id):
+    """Describe available signals without reading save data or game memory."""
+    import json
+    from hashlib import sha256
+    from oot_rando.randomizer.artifact import read_artifact
+
+    manifest, catalogue = read_artifact(seed_folder)
+    if manifest['seed_id'] != seed_id or not manifest.get('tracking'):
+        return {'status': 'unavailable'}
+    raw = (Path(seed_folder) / 'tracking.json').read_bytes()
+    # Recheck the digest in case an in-place preparation ran during the read.
+    if sha256(raw).hexdigest() != manifest['tracking']['sha256']:
+        return {'status': 'unavailable'}
+    metadata = json.loads(raw)
+    if not metadata.get('seed_marker'):
+        return {'status': 'unavailable'}
+    signals = collection_signals(metadata, {row['id'] for row in catalogue['checks']})
+    result = {}
+    totals = Counter()
+    for ident in sorted(signals.catalogue_ids):
+        if ident in signals.trigger_flags:
+            row = {'signal': 'prepared_mod'}
+        elif ident in signals.native or ident in signals.native_pickup_flags:
+            row = {'signal': 'native'}
+        elif ident in signals.aliases:
+            row = {'signal': 'shared', 'check': signals.aliases[ident]}
+        else:
+            row = {'signal': 'none'}
+            if ident in signals.spawn_collections:
+                row['reason'] = 'native_flag_can_be_set_at_spawn'
+            elif ident in metadata.get('trigger_flags', {}):
+                row['reason'] = 'incompatible_prepared_flag'
+            elif metadata['checks'].get(ident, {}).get('collection'):
+                row['reason'] = 'unreadable_native_flag'
+        if ident in signals.break_flags:
+            row['source_destruction_signal'] = True
+        result[ident] = row
+        totals[row['signal']] += 1
+    return {'status': 'available', 'counts': dict(totals), 'checks': result}
+
+
 class SaveConnection:
     def __init__(self, seed_folder, save_path, store, *, preferred_save=None, manual_dir=None, live_factory=None):
         from oot_rando.tracker.auto_tracker import TrackerSession
         from oot_rando.tracker.manual_tracker import ManualTracker
         from oot_rando.tracker.live_memory import LiveGameData, SEQUENCE_IS_CHILDHOOD
         from oot_rando.formats.save_file import load_snapshot
-        from oot_rando.game.extra_sources import SCRUB_GIFTS
         from oot_rando.patching.soul_adapter import murmur3
         from oot_rando.patching.story_fixes import KAKARIKO_MEDALS
 
@@ -119,20 +204,18 @@ class SaveConnection:
                         state.update(completed=True, source='instrumented_trigger')
                     elif ident in self.native_pickups:
                         state.update(completed=True, source='save', observed=True)
-                if ident in self.native_pickup_flags or ident in self.trigger_flags:
-                    state['untracked'] = False
-                elif ident in self.spawn_collections:
-                    state['untracked'] = True
+                signals = self.signals
+                state['untracked'] = (ident not in signals.native and ident not in signals.native_pickup_flags
+                                      and ident not in signals.trigger_flags and ident not in signals.aliases)
                 if ident in self.broken_sources and not state['completed']:
                     state['source_destroyed'] = True
-                if target := self.collection_aliases.get(ident):
+                if target := signals.aliases.get(ident):
                     original = self.check_state(target)
-                    state['untracked'] = False
                     if original['observed'] or original['source'] == 'instrumented_trigger':
                         state.update(completed=True, source=original['source'], observed=original['observed'])
                 if ident in self.manual.completed:
                     state['manual_confirmation'] = False
-                elif not state['completed'] and ident in self.catalogue_ids and ident not in self.action_checks:
+                elif not state['completed'] and ident in signals.catalogue_ids and ident not in self.action_checks:
                     state['manual_confirmation'] = True
                 return state
 
@@ -178,11 +261,11 @@ class SaveConnection:
 
             def _availability(self, snapshot, metadata):
                 native = snapshot['bool64'] if snapshot.get('bool64_complete') else {}
-                self.broken_sources = {ident for ident, key in self.break_flags.items() if native.get(key) is True}
+                self.broken_sources = {ident for ident, key in self.signals.break_flags.items() if native.get(key) is True}
                 flags = snapshot['bool']
-                self.instrumented_triggers = {ident for ident, key in self.trigger_flags.items()
+                self.instrumented_triggers = {ident for ident, key in self.signals.trigger_flags.items()
                                               if flags.get(key) is True}
-                self.native_pickups = {ident for ident, key in self.native_pickup_flags.items()
+                self.native_pickups = {ident for ident, key in self.signals.native_pickup_flags.items()
                                        if native.get(key) is True}
                 flag = flags.get(SEQUENCE_IS_CHILDHOOD)
                 self.age = {True: 'Child', False: 'Adult'}.get(flag)
@@ -197,34 +280,8 @@ class SaveConnection:
             raise ValueError('Ce dossier de seed ne correspond pas à la carte.')
         if not self.session.metadata or not self.session.metadata.get('seed_marker'):
             raise ValueError('Cette seed OotrR ne contient pas de marqueur de suivi.')
-        self.session.catalogue_ids = {row['id'] for row in self.session.checks}
-        drop_flags = repeatable_drop_collections(self.session.metadata)
-        self.session.spawn_collections = {ident: key for ident, (key, on_spawn) in drop_flags.items() if on_spawn}
-        self.session.spawn_flag_hashes = set(self.session.spawn_collections.values())
-        pickup_triggers = self.session.metadata.get('pickup_triggers') is True
-        reward_triggers = self.session.metadata.get('reward_triggers') is True
-        early_rewards = {ident for _, _, ident in event_collection_hooks(self.session.metadata)}
-        early_rewards.update('scrub#' + location for location, _, _, _ in SCRUB_GIFTS)
-        self.session.trigger_flags = {ident: key for ident, key in self.session.metadata.get('trigger_flags', {}).items()
-                                      if ident in self.session.catalogue_ids and type(key) is int
-                                      and key == murmur3(trigger_flag_name(ident))
-                                      and (pickup_triggers or ident not in drop_flags and '#gs#' not in ident)
-                                      and (reward_triggers or ident not in early_rewards)}
-        checks = self.session.metadata['checks']
-        known = set(self.session.metadata.get('known_bool64', ()))
-        # Vanilla crater tokens record the owner only after Link takes the token.
-        self.session.native_pickup_flags = {
-            ident: key for (_, key), ident in CRATER_CHILD_SKULLTULAS.items()
-            if ident in self.session.catalogue_ids and str(key) in known
-            and not checks.get(ident, {}).get('collection') and ident not in self.session.trigger_flags
-        }
-        self.session.collection_aliases = {
-            ident: target for ident, target in CATALOGUE_PLACEMENT_ALIASES.items()
-            if {ident, target} <= self.session.catalogue_ids
-            and not checks.get(ident, {}).get('collection') and ident not in self.session.trigger_flags
-            and (checks.get(target, {}).get('collection') or target in self.session.trigger_flags)
-        }
-        self.session.break_flags = source_break_flags(self.session.metadata)
+        self.session.signals = collection_signals(self.session.metadata, {row['id'] for row in self.session.checks})
+        self.session.spawn_flag_hashes = set(self.session.signals.spawn_collections.values())
         self.session.action_checks = chest_opening_checks(self.session.metadata, self.session.manifest)
         self.ids = tuple(store.states)
         self.directory = manual_dir if manual_dir is not None else local_tracker_dir() / 'manual'

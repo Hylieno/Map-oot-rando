@@ -1,5 +1,13 @@
 # Suivi du déclenchement des checks — 28 novembre 2026
 
+Le diagnostic exporté après l’import inclut `collection_tracking`.
+Il indique le signal de chaque check et les entrées sans signal fiable,
+avec les mêmes règles que le suivi de sauvegarde. Le catalogue original
+fourni contient 686 signaux natifs, 11 entrées qui partagent le signal de
+leur emplacement physique et 391 entrées sans signal automatique fiable
+avant préparation. Ces chiffres décrivent les indicateurs disponibles
+et ne dépendent pas d’une partie jouée.
+
 Les récompenses des personnages, des Grandes Fées et des minijeux
 sont validées après leur remise. Les chansons suivent leur signal de
 collecte, y compris avec un saut de scénario. Le déclenchement d’une

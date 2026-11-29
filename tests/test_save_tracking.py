@@ -7,7 +7,9 @@ import struct
 import tempfile
 import unittest
 
-from map_oot_rando.save_tracking import LEGACY_WORLD_FINGERPRINT, SaveConnection, apply_save_update, kakariko_variant
+from map_oot_rando.save_tracking import (
+    LEGACY_WORLD_FINGERPRINT, SaveConnection, apply_save_update, collection_diagnostic, kakariko_variant,
+)
 from map_oot_rando.state import StateStore
 
 
@@ -125,6 +127,13 @@ class SaveTrackingTests(unittest.TestCase):
             (folder / 'manifest.json').write_text(json.dumps(manifest), encoding='utf-8')
             (folder / 'checks.json').write_text(json.dumps(catalogue), encoding='utf-8')
 
+            report = collection_diagnostic(folder, store.seed_id)
+            self.assertEqual(report['checks'][alias], {'signal': 'shared', 'check': chest})
+            self.assertEqual(report['checks'][maze_key], {'signal': 'shared', 'check': maze_chest})
+            self.assertEqual(report['checks'][bean], {'signal': 'native'})
+            self.assertEqual(report['checks'][crate], {'signal': 'none'})
+            self.assertEqual(sum(report['counts'].values()), len(catalogue['checks']))
+            self.assertEqual(collection_diagnostic(folder, 'unrelated'), {'status': 'unavailable'})
             save = folder / 'progress.sav'
             write_save(save)
             connection = SaveConnection(folder, save, store, manual_dir=folder / 'manual')
@@ -231,6 +240,11 @@ class SaveTrackingTests(unittest.TestCase):
                     write_save(save, broken=(70,), flags=(1070,))
                     session = SaveConnection(folder, save, StateStore(seed_id, (ident,)), manual_dir=folder / 'manual')
                     self.assertEqual(session.refresh().states[ident], 'unknown')
+                    report = collection_diagnostic(folder, seed_id)
+                    row = {'signal': 'prepared_mod' if prepared else 'none', 'source_destruction_signal': True}
+                    if not prepared:
+                        row['reason'] = 'native_flag_can_be_set_at_spawn'
+                    self.assertEqual(report['checks'][ident], row)
                     write_save(save, broken=(70,), flags=(1070, trigger))
                     update = session.refresh()
                     self.assertEqual(update.states[ident], 'completed' if prepared else 'unknown')
