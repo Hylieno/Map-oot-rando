@@ -4,6 +4,11 @@ import tkinter as tk
 from tkinter import filedialog, ttk
 
 from .theme import PANEL
+from .trigger_seed import preparation_status
+
+
+PREPARATION_HINT = ('Ferme le jeu avant de préparer le mod. Après l’import, relance le jeu et commence '
+                    'une nouvelle partie. Les fichiers modifiés sont sauvegardés.')
 
 
 class ImportDialog(tk.Toplevel):
@@ -30,12 +35,13 @@ class ImportDialog(tk.Toplevel):
                         'manifest.json et tracking.json dans le même dossier pour le suivi.')
         self.add_picker(content, 'checks', '2. Le catalogue de la seed (checks.json)', instructions)
         self.prepare_in_place = tk.BooleanVar(master=self, value=False)
+        self.prepare_button = None
         if not prepare:
-            ttk.Checkbutton(content, text='Activer le suivi des déclenchements dans ce mod',
-                            variable=self.prepare_in_place).pack(anchor='w', pady=(16, 3))
-            ttk.Label(content, text='Pour la première préparation, ferme le jeu '
-                      's’il est ouvert. Après l’import, relance-le pour charger le mod et commence '
-                      'une nouvelle partie. Les fichiers modifiés sont sauvegardés.',
+            self.prepare_button = ttk.Checkbutton(content, text='Activer le suivi des déclenchements dans ce mod',
+                                                  variable=self.prepare_in_place, state='disabled')
+            self.prepare_button.pack(anchor='w', pady=(16, 3))
+            self.prepare_hint = tk.StringVar(master=self, value=PREPARATION_HINT)
+            ttk.Label(content, textvariable=self.prepare_hint,
                       style='Muted.TLabel', wraplength=435, justify='left').pack(anchor='w')
         actions = ttk.Frame(content)
         actions.pack(fill='x', pady=(22, 0))
@@ -74,12 +80,23 @@ class ImportDialog(tk.Toplevel):
         if path:
             self.paths[key] = path
             self.filenames[key].set(Path(path).name)
+            if key == 'checks' and self.prepare_button is not None:
+                status = preparation_status(path)
+                prepared = status == 'prepared'
+                self.prepare_in_place.set(prepared)
+                self.prepare_button.state(['disabled' if prepared else '!disabled'])
+                self.prepare_hint.set({
+                    'prepared': 'Mod déjà préparé. Tu peux importer directement.',
+                    'upgradable': 'Une mise à jour du suivi est disponible. ' + PREPARATION_HINT,
+                    'interrupted': 'Coche la case pour reprendre la préparation interrompue. ' + PREPARATION_HINT,
+                }.get(status, PREPARATION_HINT))
             if len(self.paths) == 2:
                 self.start_button.state(['!disabled'])
 
     def submit(self):
         nup, checks = self.paths['nup'], self.paths['checks']
-        prepare = self.prepare_in_place.get()
+        prepare = (self.prepare_button is not None and not self.prepare_button.instate(['disabled'])
+                   and self.prepare_in_place.get())
         self.destroy()
         if prepare:
             self.on_import(nup, checks, prepare=True)

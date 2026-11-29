@@ -23,6 +23,36 @@ DODONGO_HEART_TABLE_POTS = {
 class NoCompatibleTriggers(ValueError):
     """The seed can still be imported with its native tracking indicators."""
 
+def _can_upgrade_preparation(source, tracking):
+    revision = tracking.get('preparation_revision') or 0
+    return (type(revision) is int and revision < PREPARATION_REVISION
+            and (source / SEED_BACKUP / 'changes.json').is_file())
+
+
+def preparation_status(checks_path):
+    """Inspect the seed metadata without scanning the game resources."""
+    checks_path = Path(checks_path)
+    if checks_path.name != 'checks.json':
+        return 'unprepared'
+    source = checks_path.parent
+    backup = source / SEED_BACKUP
+    if any((backup / name).exists() for name in ('pending.json', 'upgrade')):
+        return 'interrupted'
+    try:
+        catalogue = json.loads(checks_path.read_bytes())
+        manifest = json.loads((source / 'manifest.json').read_bytes())
+        raw = (source / 'tracking.json').read_bytes()
+        tracking = json.loads(raw)
+        if (not manifest.get('seed_id') or catalogue['seed_id'] != manifest['seed_id']
+                or tracking['seed_id'] != manifest['seed_id']
+                or manifest['tracking']['sha256'] != sha256(raw).hexdigest()
+                or not tracking.get('trigger_flags')):
+            return 'unprepared'
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return 'unprepared'
+    return 'upgradable' if _can_upgrade_preparation(source, tracking) else 'prepared'
+
+
 
 def trigger_flag_name(ident):
     digest = sha256(ident.encode('utf-8')).hexdigest()[:20]
@@ -1081,8 +1111,7 @@ def prepare_seed_in_place(nup_path, source):
                 _rollback_seed(source, upgrade, temporary)
         manifest, tracking = _seed_metadata(source)
         if tracking.get('trigger_flags'):
-            revision = tracking.get('preparation_revision') or 0
-            if type(revision) is int and revision < PREPARATION_REVISION and (backup / 'changes.json').is_file():
+            if _can_upgrade_preparation(source, tracking):
                 return _rebuild_prepared_seed(nup_path, source, backup, temporary, manifest)
             return len(tracking['trigger_flags']), False
         if backup.exists():

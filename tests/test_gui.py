@@ -87,9 +87,9 @@ class GuiTests(unittest.TestCase):
               patch.object(app.import_events, 'put', side_effect=signal_result)):
             dialog = app.choose_seed()
             self.assertFalse(dialog.prepare_in_place.get())
-            dialog.prepare_in_place.set(True)
             dialog.pick('nup')
             dialog.pick('checks')
+            dialog.prepare_in_place.set(True)
             dialog.start_button.invoke()
             self.assertTrue(finished.wait(3))
             app.poll_import()
@@ -98,6 +98,28 @@ class GuiTests(unittest.TestCase):
         self.assertIn('map-oot-rando-backup', notice.call_args.args[1])
         self.assertEqual(app.seed_folder, checks.resolve().parent)
         self.assertEqual(app.import_status.get(), 'Mod préparé sur place.')
+
+    def test_import_locks_only_the_prepared_seed_checkbox(self):
+        from unittest.mock import Mock, patch
+        from map_oot_rando.import_dialog import ImportDialog
+
+        submit = Mock()
+        with (patch('map_oot_rando.import_dialog.filedialog.askopenfilename',
+                    side_effect=['prepared/checks.json', 'older/checks.json', 'prepared/checks.json', 'game.nup']),
+              patch('map_oot_rando.import_dialog.preparation_status',
+                    side_effect=['prepared', 'upgradable', 'prepared'])):
+            dialog = ImportDialog(self.app.root, submit)
+            dialog.pick('checks')
+            self.assertTrue(dialog.prepare_button.instate(['disabled']))
+            self.assertTrue(dialog.prepare_in_place.get())
+            dialog.pick('checks')
+            self.assertFalse(dialog.prepare_button.instate(['disabled']))
+            self.assertFalse(dialog.prepare_in_place.get())
+            self.assertIn('mise à jour', dialog.prepare_hint.get())
+            dialog.pick('checks')
+            dialog.pick('nup')
+            dialog.start_button.invoke()
+        submit.assert_called_once_with('game.nup', 'prepared/checks.json')
 
     def test_import_opens_the_map_when_no_tracking_hook_is_compatible(self):
         from unittest.mock import patch

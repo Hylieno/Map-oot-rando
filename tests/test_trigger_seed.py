@@ -877,6 +877,7 @@ class TriggerSeedTests(unittest.TestCase):
                 old_tracking = (source / 'tracking.json').read_bytes()
                 old_journal = (backup / 'changes.json').read_bytes()
                 self.assertEqual(json.loads(old_tracking)['preparation_revision'], 0)
+                self.assertEqual(trigger_seed.preparation_status(source / 'checks.json'), 'upgradable')
 
                 def validate_upgrade(directory):
                     revision = json.loads((directory / 'tracking.json').read_bytes()).get('preparation_revision')
@@ -888,6 +889,7 @@ class TriggerSeedTests(unittest.TestCase):
                     with self.assertRaises(KeyboardInterrupt):
                         prepare_seed_in_place(nup_path, source)
                 self.assertTrue((backup / 'upgrade' / 'pending.json').is_file())
+                self.assertEqual(trigger_seed.preparation_status(source / 'checks.json'), 'interrupted')
                 self.assertFalse((source / obsolete).exists())
                 self.assertEqual((backup / 'changes.json').read_bytes(), old_journal)
 
@@ -907,6 +909,7 @@ class TriggerSeedTests(unittest.TestCase):
                 self.assertEqual((source / obsolete).read_bytes(), b'legacy resource')
                 saved_map.write_bytes(original_map)
                 self.assertEqual(prepare_seed_in_place(nup_path, source), (4, True))
+                self.assertEqual(trigger_seed.preparation_status(source / 'checks.json'), 'prepared')
                 self.assertFalse((source / obsolete).exists())
             self.assertEqual(prepare_seed_in_place('unused.nup', source), (4, False))
             self.assertTrue((backup / 'changes.json').is_file())
