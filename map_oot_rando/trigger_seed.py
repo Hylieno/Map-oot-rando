@@ -1,6 +1,7 @@
 """Prepare a seed with independent trigger flags for a supported OotrR seed."""
 from collections import defaultdict
 from contextlib import contextmanager
+from copy import deepcopy
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -284,6 +285,48 @@ def add_drop_trigger(raw, flag):
     return binary
 
 
+def add_placed_pickup_trigger(raw, filename, collection, canonical, flag):
+    """Record the private item pickup even when the pouch rejects the increase."""
+    import ainb
+    from oot_rando.patching.ap_mailbox import ainb_to_binary
+    from oot_rando.patching.repeatable_adapter import _flag_setter, ainb_default, stable_guid
+
+    script = ainb.AINB.from_binary(raw)
+    document = script.as_dict()
+    nodes = document['Nodes']
+    by_guid = {node['GUID']: node for node in nodes}
+    first, capacity, query, sequence = (by_guid.get(stable_guid(collection + suffix))
+                                       for suffix in ('/first-only', '/guard', '/can-add', '/sequence'))
+    if (document['Version'] != 0x408 or document['Filename'] != filename
+            or not all((first, capacity, query, sequence))
+            or first['Node Type'] != 'Element_BoolSelector' or capacity['Node Type'] != 'Element_BoolSelector'
+            or capacity['Queries'] != [query['Node Index']]
+            or query['Name'] != 'QueryPouchMgrIsEnablePushToPouch'
+            or query['Parameters']['Inputs'].get('String') != [ainb_default('ActorName', canonical)]
+            or sequence['Node Type'] != 'Element_Sequential'):
+        raise ValueError('Événement de ramassage au sol inattendu.')
+    branches = first['Plugs'].get('Child', ())
+    confirmed = [plug for plug in branches if plug['Name'] == 'False' and plug['Node Index'] == capacity['Node Index']]
+    choices = {plug['Name']: nodes[plug['Node Index']] for plug in capacity['Plugs'].get('Child', ())}
+    if (len(confirmed) != 1 or choices.get('True') is not sequence
+            or choices.get('False', {}).get('Name') != 'OneshotDoNothing'):
+        raise ValueError('Contrôle de capacité de l’objet au sol inattendu.')
+
+    setter = _flag_setter(len(nodes), flag, stable_guid(flag + '/placed-pickup'))
+    wrapper = deepcopy(sequence)
+    wrapper.update({'Node Index': len(nodes) + 1, 'GUID': stable_guid(flag + '/placed-sequence'),
+                    'Plugs': {'Child': [{'Node Index': node['Node Index'], 'Name': ''}
+                                       for node in (setter, capacity)]}})
+    confirmed[0]['Node Index'] = wrapper['Node Index']
+    nodes.extend((setter, wrapper))
+    patched = ainb.AINB.from_dict(document)
+    patched.blackboard = script.blackboard
+    binary = patched.to_binary() if script.blackboard else ainb_to_binary(document)
+    if ainb.AINB.from_binary(binary).as_dict() != document:
+        raise ValueError('Le graphe de ramassage diffère après relecture.')
+    return binary
+
+
 def add_skulltula_drop_trigger(raw, filename, flag):
     """Start the original token AI and record this private drop's creation."""
     import ainb
@@ -431,8 +474,10 @@ def prepare_skulltula_resources(tracking, map_paths, read_raw):
 
 def prepare_trigger_resources(manifest, tracking, read_raw, extra_flags=None):
     """Build only resources with an exact, seed-specific OotrR hook."""
+    from oot_rando.formats import byml_codec
     from oot_rando.formats.byml_codec import build_sarc
     from oot_rando.formats.inspect_resources import sarc
+    from oot_rando.game.item_forms import pack_path, resolve_components
     from oot_rando.game.tracking_metadata import GAMEDATA, add_saved_flags
     from oot_rando.patching.qol_patches import SCRUB_FLOW
     from oot_rando.patching.soul_adapter import murmur3
@@ -477,17 +522,31 @@ def prepare_trigger_resources(manifest, tracking, read_raw, extra_flags=None):
     for record in tracking.get('repeatables', ()):
         ident = record['id']
         actor = record['actor']
-        if (record.get('kind') != 'pickup' or not actor.startswith('Obj_RandoOnce_')
-                or actor != 'Obj_RandoOnce_' + sha256(ident.encode('utf-8')).hexdigest()[:16]
+        kind = record.get('kind')
+        key = sha256(ident.encode('utf-8')).hexdigest()[:16]
+        if (kind not in ('pickup', 'placed') or actor != 'Obj_RandoOnce_' + key
                 or checks.get(ident, {}).get('collection') != {'type': 'bool', 'hash': str(record['flag_hash'])}):
             continue
         path = f'Pack/Actor/{actor}.pack.zs'
         if path not in manifest['files']:
             continue
         pack = sarc(read_raw(path))
-        root = f'AI/{actor}.root.ainb'
-        flag = flags.setdefault(ident, trigger_flag_name(ident))
-        pack[root] = add_drop_trigger(pack[root], flag)
+        flag = trigger_flag_name(ident)
+        if kind == 'placed':
+            collection, filename = 'Rando.Check.' + key, f'RandoOnce_{key}.event.root'
+            if (record.get('flag') != collection or record.get('event_filename') != filename
+                    or str(record['flag_hash']) != str(murmur3(collection))):
+                continue
+            components = resolve_components(pack, actor, byml_codec)
+            pouch = byml_codec.load(pack[pack_path(components['PouchContentRef'])])['root']
+            if not (pouch.get('PlayGetEventManyTimes') is True and pouch.get('IsPlayGetEventPouchMax') is True):
+                continue
+            event = f'AI/{filename}.ainb'
+            pack[event] = add_placed_pickup_trigger(pack[event], filename, collection, record['canonical'], flag)
+        else:
+            root = f'AI/{actor}.root.ainb'
+            pack[root] = add_drop_trigger(pack[root], flag)
+        flags[ident] = flag
         resources[path] = build_sarc(pack)
 
     if not flags:

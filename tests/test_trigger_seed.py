@@ -26,6 +26,82 @@ def ainb_node(index, node_type, children=()):
 @unittest.skipUnless(find_spec('oot_rando') and find_spec('evfl') and find_spec('ainb'),
                      'Pinned OotrR and binary format readers are required')
 class TriggerSeedTests(unittest.TestCase):
+    def test_placed_consumable_records_contact_before_capacity_check(self):
+        import ainb
+        from oot_rando.formats import byml_codec as codec
+        from oot_rando.formats.inspect_resources import sarc
+        from oot_rando.game.tracking_metadata import GAMEDATA
+        from oot_rando.patching.ap_mailbox import ainb_to_binary
+        from oot_rando.patching.repeatable_adapter import ainb_default, stable_guid
+        from oot_rando.patching.soul_adapter import murmur3
+
+        ident = 'HyruleField#letter#474136620438465634'
+        digest = sha256(ident.encode()).hexdigest()[:16]
+        actor, filename = 'Obj_RandoOnce_' + digest, f'RandoOnce_{digest}.event.root'
+        collection = 'Rando.Check.' + digest
+        trigger = trigger_flag_name(ident)
+        pack_path, member = f'Pack/Actor/{actor}.pack.zs', f'AI/{filename}.ainb'
+        pouch_path = 'Component/PouchContentParam/Pickup.bgyml'
+
+        def byml(root):
+            return codec.dump({'endian': '<', 'version': 7, 'root': root})
+
+        for canonical in ('TBox_Rupee_Green', 'Item_BombBundle_Small', 'TBox_DekuNutBundle'):
+            with self.subTest(canonical=canonical):
+                first, capacity = (ainb_node(index, 'Element_BoolSelector') for index in (0, 1))
+                for node, suffix, true, false in ((first, '/first-only', 4, 1), (capacity, '/guard', 3, 4)):
+                    node['GUID'] = stable_guid(collection + suffix)
+                    node['Plugs'] = {'Child': [{'Node Index': true, 'Name': 'True'},
+                                               {'Node Index': false, 'Name': 'False'}]}
+                capacity['Queries'] = [2]
+                query = ainb_node(2, 'UserDefined')
+                query.update(Name='QueryPouchMgrIsEnablePushToPouch', GUID=stable_guid(collection + '/can-add'))
+                query['Flags'] = ['Is Query']
+                query['Parameters']['Inputs']['String'] = [ainb_default('ActorName', canonical)]
+                payout = ainb_node(3, 'Element_Sequential', (5,))
+                payout['GUID'] = stable_guid(collection + '/sequence')
+                noop, push = (ainb_node(i, 'UserDefined') for i in (4, 5))
+                noop['Name'], push['Name'] = 'OneshotDoNothing', 'OneShotPouchContentPushToPouchOwnInEvent'
+                graph = ainb_to_binary({
+                    'Version': 0x408, 'Filename': filename, 'Category': 'AI', 'Blackboard ID': 0,
+                    'Parent Blackboard ID': 0, 'Commands': [{'Name': 'Root', 'Root Node Index': 0,
+                                                             'GUID': '00000000-0000-0000-0000-000000000010'}],
+                    'Nodes': [first, capacity, query, payout, noop, push],
+                    'Replacement Table': [], 'Modules': [], 'Has Section 0x6C': True,
+                })
+                original = ainb.AINB.from_binary(graph).as_dict()
+                pack = {
+                    f'Actor/{actor}.engine__actor__ActorParam.bgyml': byml({'Components': {
+                        'PouchContentRef': '?' + pouch_path,
+                    }}),
+                    pouch_path: byml({'PlayGetEventManyTimes': True, 'IsPlayGetEventPouchMax': True}),
+                    member: graph,
+                }
+                raw = {pack_path: codec.build_sarc(pack), GAMEDATA: byml({
+                    'Data': {'Bool': [{'Hash': codec.U32(murmur3(collection)), 'DefaultValue': False,
+                                       'ResetTypeValue': 8, 'SaveFileIndex': 0}]},
+                    'MetaData': {'AllDataSaveSize': 16, 'AllDataSaveOffset': 16,
+                                 'SaveDataSize': [16], 'SaveDataOffsetPos': [16]},
+                })}
+                tracking = {
+                    'checks': {ident: {'collection': {'type': 'bool', 'hash': str(murmur3(collection))}}},
+                    'repeatables': [{'id': ident, 'kind': 'placed', 'actor': actor, 'event_filename': filename,
+                                     'canonical': canonical, 'flag': collection, 'flag_hash': murmur3(collection)}],
+                }
+                resources, flags = prepare_trigger_resources({'files': dict.fromkeys(raw)}, tracking, raw.__getitem__)
+                self.assertEqual(flags, {ident: murmur3(trigger)})
+                changed = sarc(resources[pack_path])
+                self.assertEqual(changed[pouch_path], pack[pouch_path])
+                patched = ainb.AINB.from_binary(changed[member]).as_dict()
+                nodes = patched['Nodes']
+                self.assertEqual(patched['Commands'], original['Commands'])
+                self.assertEqual(nodes[1:6], original['Nodes'][1:6])
+                wrapper = nodes[nodes[0]['Plugs']['Child'][1]['Node Index']]
+                flag_step, original_guard = [nodes[child['Node Index']] for child in wrapper['Plugs']['Child']]
+                self.assertEqual(flag_step['Parameters']['Inputs']['String'][0]['Default Value'], trigger)
+                self.assertIs(original_guard, nodes[1])
+                self.assertEqual(nodes[original_guard['Plugs']['Child'][1]['Node Index']]['Name'], 'OneshotDoNothing')
+
     def test_scrub_purchase_records_only_yes_with_enough_rupees(self):
         from evfl.common import Argument
         from evfl.container import Container

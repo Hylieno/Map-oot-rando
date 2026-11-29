@@ -1,5 +1,14 @@
 # Suivi du déclenchement des checks — 28 novembre 2026
 
+Pour l’objet placé à l’emplacement de la lettre du lac Hylia, la
+préparation pose désormais l’indicateur dans le graphe privé de
+ramassage avant la vérification de capacité. Le graphe de remise
+et son indicateur OotrR restent en place. Les tests synthétiques
+couvrent un rubis, des bombes et des noix Mojo. Les objets au sol
+sans graphe privé continuent de dépendre du signal natif. Le
+comportement en jeu avec une bourse ou une réserve pleine reste
+à vérifier sur une nouvelle seed préparée.
+
 La préparation d’une seed peut comptabiliser les checks d’une même
 victoire avant le premier lot du bowling, du jeu de mémoire ou du tir
 à cheval. Elle vérifie la chaîne déclarée par OotrR et garde les
