@@ -1,5 +1,11 @@
 # Suivi du déclenchement des checks — 28 novembre 2026
 
+Lorsqu’une seule lecture mémoire est incomplète, la carte conserve les
+collectes de la lecture précédente pour le même processus et la même
+sauvegarde. Une seconde lecture incomplète utilise la sauvegarde.
+Une lecture complète, un changement de processus ou un retour à
+la sauvegarde peut rétablir l’état antérieur des checks.
+
 L’import avec préparation peut reconstruire un ancien mod suivi à partir
 de sa sauvegarde des originaux. Le test vérifie la conservation du mod
 précédent après interruption, le refus d’un original modifié et la suppression

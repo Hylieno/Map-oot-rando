@@ -196,6 +196,25 @@ class SaveConnection:
             broken_sources = frozenset()
             instrumented_triggers = frozenset()
             native_pickups = frozenset()
+            last_live_checks = None
+            carried_live_checks = False
+
+            def _merge_live(self, snapshot, marker):
+                self.carried_live_checks = False
+                digest = super()._merge_live(snapshot, marker)
+                previous, self.last_live_checks = self.last_live_checks, None
+                if digest is None:
+                    return None
+                anchor = (self.save_path, snapshot['sha256'], getattr(self.live.memory, 'pid', None))
+                if self.live_bool64:
+                    self.last_live_checks = (anchor, snapshot['bool64'])
+                elif previous is not None and previous[0] == anchor:
+                    # One partial read must not undo a collection reported in
+                    # the immediately preceding complete read.
+                    snapshot['bool64'] = previous[1]
+                    self.carried_live_checks = True
+                    return digest + ':last-complete-collection'
+                return digest
 
             def check_state(self, ident):
                 state = super().check_state(ident)
@@ -303,6 +322,7 @@ class SaveConnection:
         if self.session.live is not None:
             self.session.live.memory.close()
             self.session.live = None
+        self.session.last_live_checks = None
 
     def refresh(self, manual_changes=(), *, live=False, show_link=False):
         from oot_rando.tracker.live_memory import LiveUnavailable
@@ -334,9 +354,12 @@ class SaveConnection:
         # transient errors and clears it for a save belonging to another seed.
         realtime = detail.startswith('Real time (game memory)')
         if not realtime and not detail.startswith('Synced with the latest save'):
+            self.session.last_live_checks = None
             return SaveUpdate(detail, reset=not summary.get('updated_at'),
                               action_error='Synchronise la sauvegarde avant de cocher un check.'
                               if manual_changes else '')
+        if realtime and self.session.carried_live_checks:
+            detail = detail.replace('chests at the latest save', 'collectes de la dernière lecture mémoire')
         action_error = 'Le fichier de sauvegarde suivi a changé.' if changed_slot else ''
         for ident, checked in manual_changes:
             try:

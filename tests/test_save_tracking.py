@@ -651,11 +651,18 @@ class SaveTrackingTests(unittest.TestCase):
             write_save(save, child=True)
             before = save.read_bytes()
             reader = Mock()
+            reader.memory.pid = 41
             marker = {100: True, SEQUENCE_IS_CHILDHOOD: False}
             reader.snapshot.side_effect = [
                 dict(bool=marker, bool64={42: True}, bool64_complete=True, sha256='live'),
                 dict(bool=marker, bool64_complete=False, sha256='partial'),
+                dict(bool=marker, bool64_complete=False, sha256='partial'),
+                dict(bool=marker, bool64={42: True}, bool64_complete=True, sha256='live'),
+                dict(bool=marker, bool64={}, bool64_complete=True, sha256='rollback'),
                 dict(bool={100: False}, sha256='different-seed'),
+                dict(bool=marker, bool64_complete=False, sha256='partial'),
+                dict(bool=marker, bool64={42: True}, bool64_complete=True, sha256='live'),
+                dict(bool=marker, bool64_complete=False, sha256='partial'),
                 LiveUnavailable('game stopped'),
             ]
             factory = Mock(return_value=reader)
@@ -669,9 +676,18 @@ class SaveTrackingTests(unittest.TestCase):
             self.assertEqual(update.age, 'Adult')
             partial = session.refresh(live=True)
             self.assertEqual(partial.mode, 'live')
-            self.assertIn('chests at the latest save', partial.detail)
-            self.assertEqual(partial.states['test'], 'unknown')
+            self.assertIn('collectes de la dernière lecture mémoire', partial.detail)
+            self.assertEqual(partial.states['test'], 'completed')
+            fallback = session.refresh(live=True)
+            self.assertIn('chests at the latest save', fallback.detail)
+            self.assertEqual(fallback.states['test'], 'unknown')
+            self.assertEqual(session.refresh(live=True).states['test'], 'completed')
+            self.assertEqual(session.refresh(live=True).states['test'], 'unknown')
             self.assertEqual(session.refresh(live=True).mode, 'save')
+            self.assertEqual(session.refresh(live=True).states['test'], 'unknown')
+            self.assertEqual(session.refresh(live=True).states['test'], 'completed')
+            reader.memory.pid = 42
+            self.assertEqual(session.refresh(live=True).states['test'], 'unknown')
             self.assertEqual(session.refresh(live=True).mode, 'save')
             session.refresh()
             reader.memory.close.assert_called_once()
