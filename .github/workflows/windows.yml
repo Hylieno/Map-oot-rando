@@ -58,7 +58,7 @@ jobs:
         run: python -m pip install pyinstaller==6.11.1
       - name: Build portable app
         if: steps.packaging.outputs.package == 'true'
-        run: python -m PyInstaller --noconfirm --clean --windowed --onedir --name Map-oot-rando --copy-metadata resvg-py --add-data "upstream-ootrr/src/oot_rando/logic/world:oot_rando/logic/world" --add-data "upstream-ootrr/src/oot_rando/game/label_overrides.json:oot_rando/game" --add-data "map_oot_rando/assets/welcome.jpg:map_oot_rando/assets" --paths . --paths upstream-ootrr/src packaging/launcher.py
+        run: python -m PyInstaller --noconfirm --clean --windowed --onedir --name Map-oot-rando --icon map_oot_rando/assets/app-icon.ico --copy-metadata resvg-py --add-data "upstream-ootrr/src/oot_rando/logic/world:oot_rando/logic/world" --add-data "upstream-ootrr/src/oot_rando/game/label_overrides.json:oot_rando/game" --add-data "map_oot_rando/assets/welcome.jpg:map_oot_rando/assets" --add-data "map_oot_rando/assets/app-icon.png:map_oot_rando/assets" --paths . --paths upstream-ootrr/src packaging/launcher.py
       - name: Verify frozen scanner
         if: steps.packaging.outputs.package == 'true'
         shell: pwsh

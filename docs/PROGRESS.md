@@ -8,12 +8,16 @@ couverts par un test synthétique. Les Grandes Fées peuvent aussi être
 suivies à partir de leur indicateur natif, posé avant l’attribution du
 cadeau sur les seeds où OotrR a appliqué ce correctif.
 
-Le refus pour capacité dans les boutiques et chez les pestes Mojo
-marchandes reste à analyser. Le diagnostic de carte exporté après un
-import inclut les noms de nœuds et de branches des deux graphes de
-commerce issus du jeu local. Cela permet de repérer un éventuel signal
-d’acceptation propre au check, sans rendre les fichiers du jeu nécessaires
-au partage du diagnostic.
+Le diagnostic du jeu confirme que les sept appels des quatre pestes
+Mojo uniques partagent un contrôle des rubis après « Oui ». Le jeu
+entre ensuite dans le sous-événement qui remet la récompense. La
+préparation pose désormais l’indicateur de chaque peste à cette
+jonction, et laisse les branches d’annulation et de fonds insuffisants
+intactes. La structure a été vérifiée dans la trace fournie et le graphe
+modifié a été relu dans le test synthétique. L’écriture en jeu reste à
+confirmer. En boutique, le contrôle de capacité qui bloque la sélection
+intervient avant la demande de confirmation. Ce refus reste sans signal
+automatique d’achat confirmé.
 
 Le portable utilise désormais OotrR 0.8.5 (`d3fe85e`). La préparation
 utilise la validation du manifeste d’OotrR et vérifie la présence des

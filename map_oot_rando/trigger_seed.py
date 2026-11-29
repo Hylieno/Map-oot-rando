@@ -189,6 +189,72 @@ def commerce_diagnostic(nup_path, seed_folder):
     return result
 
 
+def add_scrub_triggers(raw, checks):
+    """Record a confirmed, affordable one-time offer before item delivery."""
+    from evfl.common import Argument
+    from evfl.event import SubFlowEvent
+    from evfl.util import make_index
+    from oot_rando.formats.evfl_tools import case_target, links_to
+    from oot_rando.game.extra_sources import SCRUB_GIFTS
+    from oot_rando.patching.soul_adapter import murmur3
+    from oot_rando.patching.story_fixes import _Chart
+
+    entry_name = 'SimpleShopSub_Scrub_Business_OneTime'
+    argument = 'RandoMapScrubTriggerFlag'
+    all_flags = {event: trigger_flag_name('scrub#' + location)
+                 for location, _, variants, _ in SCRUB_GIFTS for event, _, _ in variants}
+    tracked = {ident: trigger_flag_name(ident) for location, _, _, native in SCRUB_GIFTS
+               if (ident := 'scrub#' + location) in checks
+               and checks[ident].get('collection') == {'type': 'bool', 'hash': str(murmur3(native))}}
+    if not tracked:
+        return raw, {}, set()
+    editor = _Chart(raw)
+    events, chart = editor.events, editor.chart
+    callers = {event.name: event for event in chart.events if isinstance(event.data, SubFlowEvent)
+               and event.data.res_flowchart_name in ('', chart.name) and event.data.entry_point_name == entry_name}
+    entry = next((entry for entry in chart.entry_points if entry.name == entry_name), None)
+    try:
+        choice = editor.event('Event147', 'SwitchEvent')
+        accepted = editor.event('Event20', 'ActionEvent')
+        funds = editor.event('Event288', 'SwitchEvent')
+        gift = editor.event('Event4', 'SubFlowEvent')
+    except ValueError:
+        return raw, {}, set()
+    if (entry is None or not entry.main_event.v or entry.main_event.v.name != 'Event300'
+            or callers.keys() != all_flags.keys()
+            or any(event.data.params is None or set(event.data.params.data) != {
+                'ActorName', 'Enemy_Scrub_Business', 'LookActorName', 'Price', 'SellerMessageId',
+            } for event in callers.values())
+            or str(choice.data.actor.v.identifier) != 'GameSystemActor'
+            or choice.data.actor_query.v.v != 'EventQueryTalkChoice2' or case_target(choice, 0) is not accepted
+            or case_target(choice, 1) is not events.get('Event158') or 'Event158' not in events
+            or links_to(chart, accepted) != [(choice, 'case', 0)]
+            or accepted.data.nxt.v is not funds or links_to(chart, funds) != [(accepted, 'nxt', None)]
+            or str(funds.data.actor.v.identifier) != 'PouchSystemActor'
+            or funds.data.actor_query.v.v != 'EventQueryHasRuppe' or funds.data.params is None
+            or type(funds.data.params.data.get('Value')) is not Argument or funds.data.params.data != {'Value': 'Price'}
+            or case_target(funds, 0) is not gift or case_target(funds, 1) is not events.get('Event296')
+            or 'Event296' not in events
+            or (gift.data.res_flowchart_name, gift.data.entry_point_name) != (
+                'Dm_SY_GetInEvent', 'GetInEvent_NotTurn_2DShop')
+            or gift.data.params is None or type(gift.data.params.data.get('ActorName')) is not Argument
+            or gift.data.params.data['ActorName'] != 'ActorName'):
+        return raw, {}, set()
+    # Every local caller passes its own flag. Allocate the four flags even
+    # when this particular catalogue only tracks a subset of those vendors.
+    for name, call in callers.items():
+        call.data.params.data[argument] = all_flags[name]
+        editor.expected[name][argument] = all_flags[name]
+    setter = editor.set_bool('RandoMapTrigger_ScrubPayment', Argument(argument), True, gift)
+    funds.data.cases[0] = make_index(setter)
+    result, written = editor.write()
+    if (case_target(written[funds.name], 0) is not written[setter.name]
+            or written[setter.name].data.nxt.v is not written[gift.name]
+            or type(written[setter.name].data.params.data['GameDataName']) is not Argument):
+        raise ValueError('Le déclencheur des pestes Mojo diffère après relecture.')
+    return result, tracked, set(all_flags.values())
+
+
 def add_drop_trigger(raw, flag):
     """Add a setter to the private drop AI's one-time startup sequence."""
     import ainb
@@ -368,6 +434,7 @@ def prepare_trigger_resources(manifest, tracking, read_raw, extra_flags=None):
     from oot_rando.formats.byml_codec import build_sarc
     from oot_rando.formats.inspect_resources import sarc
     from oot_rando.game.tracking_metadata import GAMEDATA, add_saved_flags
+    from oot_rando.patching.qol_patches import SCRUB_FLOW
     from oot_rando.patching.soul_adapter import murmur3
 
     checks = tracking['checks']
@@ -397,6 +464,16 @@ def prepare_trigger_resources(manifest, tracking, read_raw, extra_flags=None):
             resources[resource] = patched
             flags.update((event_candidates[flag], flag) for flag in added)
 
+    extra_saved_flags = set()
+    if SCRUB_FLOW in manifest['files']:
+        current = resources.get(SCRUB_FLOW)
+        if current is None:
+            current = read_raw(SCRUB_FLOW)
+        patched, recorded, extra_saved_flags = add_scrub_triggers(current, checks)
+        if recorded:
+            flags.update(recorded)
+            resources[SCRUB_FLOW] = patched
+
     for record in tracking.get('repeatables', ()):
         ident = record['id']
         actor = record['actor']
@@ -415,7 +492,7 @@ def prepare_trigger_resources(manifest, tracking, read_raw, extra_flags=None):
 
     if not flags:
         raise ValueError('Aucun déclencheur compatible dans cette seed.')
-    resources[GAMEDATA] = add_saved_flags(read_raw(GAMEDATA), dict.fromkeys(flags.values(), False))
+    resources[GAMEDATA] = add_saved_flags(read_raw(GAMEDATA), dict.fromkeys(set(flags.values()) | extra_saved_flags, False))
     return resources, {ident: murmur3(flag) for ident, flag in flags.items()}
 
 

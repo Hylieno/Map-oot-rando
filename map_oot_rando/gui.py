@@ -81,6 +81,8 @@ class MapApplication:
     def __init__(self, root, document=None, *, profiles=None):
         self.root = root
         root.title('Map-oot-rando')
+        icon = Path(__file__).with_name('assets') / 'app-icon.png'
+        root.iconphoto(True, tk.PhotoImage(master=root, file=str(icon)))
         root.geometry('1200x800')
         root.minsize(780, 660)
         theme.install(root)

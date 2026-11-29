@@ -11,7 +11,7 @@ from unittest.mock import Mock, patch
 import zlib
 
 from map_oot_rando.trigger_seed import (
-    SEED_BACKUP, add_event_triggers, prepare_seed, prepare_seed_in_place,
+    SEED_BACKUP, add_event_triggers, add_scrub_triggers, prepare_seed, prepare_seed_in_place,
     prepare_skulltula_resources, prepare_trigger_resources, trigger_flag_name,
 )
 
@@ -26,6 +26,77 @@ def ainb_node(index, node_type, children=()):
 @unittest.skipUnless(find_spec('oot_rando') and find_spec('evfl') and find_spec('ainb'),
                      'Pinned OotrR and binary format readers are required')
 class TriggerSeedTests(unittest.TestCase):
+    def test_scrub_purchase_records_only_yes_with_enough_rupees(self):
+        from evfl.common import Argument
+        from evfl.container import Container
+        from evfl.entry_point import EntryPoint
+        from evfl.event import Event, SubFlowEvent
+        from evfl.evfl import EventFlow
+        from evfl.flowchart import Flowchart
+        from evfl.util import make_index
+        from oot_rando.formats.evfl_tools import case_target, parse_flow
+        from oot_rando.game.extra_sources import SCRUB_GIFTS
+        from oot_rando.patching.soul_adapter import murmur3
+        from oot_rando.patching.story_fixes import _Chart
+
+        flow = EventFlow()
+        flow.name = 'Enemy_Scrub_Business_Common'
+        flow.flowchart = chart = Flowchart()
+        chart.name = flow.name
+        entry_name = 'SimpleShopSub_Scrub_Business_OneTime'
+        checks = {}
+        for location, _, variants, native in SCRUB_GIFTS:
+            checks['scrub#' + location] = {'collection': {'type': 'bool', 'hash': str(murmur3(native))}}
+            for name, actor, price in variants:
+                call = Event()
+                call.name, call.data = name, SubFlowEvent()
+                call.data.res_flowchart_name, call.data.entry_point_name = '', entry_name
+                call.data.params = Container()
+                call.data.params.data = dict(ActorName='SameReward', LookActorName=actor, Price=price,
+                                             Enemy_Scrub_Business='Fixture', SellerMessageId='Fixture')
+                chart.events.append(call)
+        gift = Event()
+        gift.name, gift.data = 'Event4', SubFlowEvent()
+        gift.data.res_flowchart_name, gift.data.entry_point_name = 'Dm_SY_GetInEvent', 'GetInEvent_NotTurn_2DShop'
+        gift.data.params = Container()
+        gift.data.params.data = {'ActorName': Argument('ActorName')}
+        chart.events.append(gift)
+        old = BytesIO()
+        flow.write(old)
+
+        editor = _Chart(old.getvalue())
+        declined = editor.set_bool('Event158', 'Cancelled', True, None)
+        poor = editor.set_bool('Event296', 'TooPoor', True, None)
+        funds = editor.switch('Event288', 'EventQueryHasRuppe', {'Value': Argument('Price')},
+                              editor.events['Event4'], poor, actor='PouchSystemActor')
+        accepted = editor.set_bool('Event20', 'Accepted', True, funds)
+        choice = editor.switch('Event147', 'EventQueryTalkChoice2', {}, accepted, declined, actor='GameSystemActor')
+        choice.data.params = None
+        editor.expected[choice.name] = None
+        start = editor.set_bool('Event300', 'Offered', True, choice)
+        entry = EntryPoint(entry_name)
+        entry.main_event = make_index(start)
+        editor.chart.entry_points.append(entry)
+        raw, _ = editor.write()
+        patched, flags, registered = add_scrub_triggers(raw, checks)
+        self.assertEqual(set(flags), set(checks))
+        self.assertEqual(registered, set(flags.values()))
+        events = {event.name: event for event in parse_flow(patched).flowchart.events}
+        self.assertEqual(case_target(events['Event147'], 1).name, 'Event158')
+        self.assertEqual(case_target(events['Event288'], 1).name, 'Event296')
+        trigger = case_target(events['Event288'], 0)
+        param = trigger.data.params.data['GameDataName']
+        self.assertIsInstance(param, Argument)
+        self.assertEqual(trigger.data.nxt.v.name, 'Event4')
+        for location, _, variants, _ in SCRUB_GIFTS:
+            for name, _, _ in variants:
+                self.assertEqual(events[name].data.params.data[param], flags['scrub#' + location])
+
+        editor = _Chart(raw)
+        editor.events['Event147'].data.cases[1] = make_index(editor.events['Event20'])
+        invalid, _ = editor.write()
+        self.assertEqual(add_scrub_triggers(invalid, checks), (invalid, {}, set()))
+
     def test_bowling_win_marks_both_checks_before_the_first_prize(self):
         from evfl.container import Container
         from evfl.entry_point import EntryPoint
