@@ -12,6 +12,13 @@ antérieure, le rejet d’une autre seed et l’exclusion de l’indicateur
 d’Impa que le mode de saut du château peut prévalider. La lecture de ces
 indicateurs reste à confirmer en partie active.
 
+Le test de collecte d’un rubis utilise le drapeau lu dans le graphe
+préparé. Le check reste ouvert quand le rubis apparaît, se valide en
+mémoire au ramassage et reste validé après réouverture de la sauvegarde.
+Le compteur de bourse synthétique reste à 99 avant et après. Le graphe
+qui gère la capacité pleine est aussi vérifié pour les autres familles
+de consommables d’OotrR.
+
 Un test confirme et annule un check d’arbre à partir d’une sauvegarde
 synthétique. Le marquage reste isolé et il est conservé à la réouverture.
 Le marqueur de récompense garde la priorité lorsqu’il devient disponible.

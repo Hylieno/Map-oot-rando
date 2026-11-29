@@ -151,7 +151,9 @@ class TriggerSeedTests(unittest.TestCase):
         def byml(root):
             return codec.dump({'endian': '<', 'version': 7, 'root': root})
 
-        for canonical in ('TBox_Rupee_Green', 'Item_BombBundle_Small', 'TBox_DekuNutBundle'):
+        for canonical in ('TBox_Rupee_Green', 'Item_BombBundle_Small', 'TBox_ArrowBundle_Medium',
+                          'TBox_DekuNutBundle', 'TBox_DekuSeedBundle', 'Item_DekuStickBundle_Small',
+                          'Item_BombchuBundle_Small', 'Obj_Heart', 'Tbox_MagicJar_Large', 'Item_ScrubBusinessSeed'):
             with self.subTest(canonical=canonical):
                 graph = pickup_capacity_graph(filename, collection, canonical)
                 original = ainb.AINB.from_binary(graph).as_dict()
@@ -506,6 +508,7 @@ class TriggerSeedTests(unittest.TestCase):
         self.assertEqual(receipt.data.nxt.v.data.params.data['GameDataName'], song_collection)
 
         import zstandard
+        from oot_rando.formats.save_file import load_snapshot
         from oot_rando.randomizer.artifact import read_artifact
         from map_oot_rando.save_tracking import SaveConnection
         from map_oot_rando.state import StateStore
@@ -549,11 +552,26 @@ class TriggerSeedTests(unittest.TestCase):
             self.assertEqual(set(update.states.values()), {'completed'})
             self.assertTrue(all(row['source'] == 'instrumented_trigger' and row['reward'] == ''
                                 for row in update.rows.values()))
-            write_save(save)
+            wallet = {912: 99}
+            write_save(save, integers=tuple(wallet.items()))
             self.assertEqual(set(session.refresh().states.values()), {'unknown'})
-            reader.snapshot.return_value = dict(bool={100: True, triggers[tree]: True},
-                                                bool64_complete=False, sha256='tree-drop')
-            self.assertEqual(session.refresh(live=True).states[tree], 'completed')
+            reader.snapshot.return_value = dict(bool={100: True, murmur3(tree_collection): True}, int=wallet,
+                                                bool64_complete=False, sha256='tree-spawned')
+            self.assertEqual(session.refresh(live=True).states[tree], 'unknown')
+            pickup_flag = murmur3(setter['Parameters']['Inputs']['String'][0]['Default Value'])
+            reader.snapshot.return_value = dict(bool={100: True, pickup_flag: True}, int=wallet,
+                                                bool64_complete=False, sha256='tree-picked-up')
+            pickup = session.refresh(live=True)
+            self.assertEqual(pickup.states, {tree: 'completed', song: 'unknown'})
+            self.assertFalse(pickup.rows[tree]['reward'])
+            self.assertEqual(load_snapshot(save)['int'], wallet)
+            write_save(save, flags=(pickup_flag,), integers=tuple(wallet.items()))
+            saved = session.refresh()
+            self.assertEqual(saved.mode, 'save')
+            self.assertEqual(saved.states, {tree: 'completed', song: 'unknown'})
+            self.assertEqual(load_snapshot(save)['int'], wallet)
+            reopened = SaveConnection(output, save, StateStore(seed_id, (tree, song)), manual_dir=folder / 'manual')
+            self.assertEqual(reopened.refresh().states, saved.states)
 
     def test_shared_skulltula_drops_are_isolated_in_the_mod_and_tracker(self):
         import ainb

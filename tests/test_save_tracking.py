@@ -80,18 +80,20 @@ def write_seed(root, *, legacy_world=False, app_version=None, generator_version=
     return seed_id
 
 
-def write_save(path, *, linked=True, collected=False, bombs=False, child=None, broken=(), flags=()):
+def write_save(path, *, linked=True, collected=False, bombs=False, child=None, broken=(), flags=(), integers=()):
     from oot_rando.formats.save_file import FORMAT_VERSION, MAGIC, PROGRESS_TYPE_HASH
 
     from oot_rando.tracker.live_memory import SEQUENCE_IS_CHILDHOOD
 
-    end = 32 + 8 * (36 + (child is not None) + len(flags))
+    end = 32 + 8 * (36 + (child is not None) + len(flags) + len(integers))
     header = struct.pack('<III', MAGIC, FORMAT_VERSION, end) + bytes(20)
     table = struct.pack('<IIIIII', 0, 0, 100, int(linked), 101, int(bombs))
     if child is not None:
         table += struct.pack('<II', SEQUENCE_IS_CHILDHOOD, int(child))
     table += b''.join(struct.pack('<II', key, 1) for key in flags)
-    table += b''.join(struct.pack('<II', 0, section) for section in range(1, 33))
+    table += struct.pack('<IIII', 0, 1, 0, 2)
+    table += b''.join(struct.pack('<Ii', key, value) for key, value in integers)
+    table += b''.join(struct.pack('<II', 0, section) for section in range(3, 33))
     table += struct.pack('<II', PROGRESS_TYPE_HASH, end)
     sparse = struct.pack('<Q', 42) if collected else b''
     sparse += b''.join(struct.pack('<Q', key) for key in broken)
