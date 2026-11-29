@@ -216,14 +216,15 @@ class SaveConnection:
             raise ValueError('Ce dossier de seed ne correspond pas à la carte.')
         if not self.session.metadata or not self.session.metadata.get('seed_marker'):
             raise ValueError('Cette seed OotrR ne contient pas de marqueur de suivi.')
-        self.session.break_flags = source_break_flags(self.session.metadata)
-        self.session.event_flags = event_trigger_flags(self.session.metadata, self.session.manifest)
-        self.session.action_checks = (self.session.break_flags.keys() | self.session.event_flags.keys()
-                                      | chest_opening_checks(self.session.metadata, self.session.manifest))
         self.session.catalogue_ids = {row['id'] for row in self.session.checks}
         self.session.trigger_flags = {ident: key for ident, key in self.session.metadata.get('trigger_flags', {}).items()
                                       if ident in self.session.catalogue_ids and type(key) is int
                                       and key == murmur3(trigger_flag_name(ident))}
+        self.session.break_flags = {ident: key for ident, key in source_break_flags(self.session.metadata).items()
+                                    if ident not in self.session.trigger_flags}
+        self.session.event_flags = event_trigger_flags(self.session.metadata, self.session.manifest)
+        self.session.action_checks = (self.session.break_flags.keys() | self.session.event_flags.keys()
+                                      | chest_opening_checks(self.session.metadata, self.session.manifest))
         self.ids = tuple(store.states)
         self.directory = manual_dir if manual_dir is not None else local_tracker_dir() / 'manual'
         self.manual_factory = ManualTracker

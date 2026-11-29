@@ -147,6 +147,34 @@ class SaveTrackingTests(unittest.TestCase):
             write_save(save, linked=False, broken=(70,))
             self.assertTrue(connection.refresh().reset)
 
+    def test_prepared_drop_waits_for_pickup_even_with_a_native_break_flag(self):
+        from oot_rando.patching.soul_adapter import murmur3
+        from map_oot_rando.trigger_seed import trigger_flag_name
+
+        ident = 'KokiriForest#rocks#70'
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            save = folder / 'progress.sav'
+            seed_id = write_seed(folder, source_rewards={ident: (70, 'TBox_Rupee_Green', 'Obj_BrokenRock_A_01')})
+            tracking_path = folder / 'tracking.json'
+            manifest_path = folder / 'manifest.json'
+            trigger = murmur3(trigger_flag_name(ident))
+            tracking = json.loads(tracking_path.read_bytes())
+            tracking['trigger_flags'] = {ident: trigger}
+            payload = json.dumps(tracking).encode()
+            tracking_path.write_bytes(payload)
+            manifest = json.loads(manifest_path.read_bytes())
+            manifest['tracking']['sha256'] = hashlib.sha256(payload).hexdigest()
+            manifest_path.write_text(json.dumps(manifest), encoding='utf-8')
+            write_save(save, broken=(70,))
+            session = SaveConnection(folder, save, StateStore(seed_id, (ident,)), manual_dir=folder / 'manual')
+            self.assertEqual(session.refresh().states[ident], 'unknown')
+            write_save(save, broken=(70,), flags=(trigger,))
+            update = session.refresh()
+            self.assertEqual(update.states[ident], 'completed')
+            self.assertEqual(update.rows[ident]['source'], 'instrumented_trigger')
+            self.assertEqual(update.rows[ident]['reward'], '')
+
     def test_song_events_count_without_a_reward_and_ignore_preset_story_flags(self):
         from unittest.mock import Mock
         from oot_rando.patching.soul_adapter import murmur3
