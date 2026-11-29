@@ -783,7 +783,7 @@ class GuiTests(unittest.TestCase):
             app.tracked_rows[row.id] = {'manual_confirmation': action}
             app.choose(row)
             self.assertEqual(app.manual_button['text'],
-                             'Confirmer le déclenchement' if action else 'Annuler la confirmation')
+                             'Confirmer la collecte' if action else 'Annuler la confirmation')
             app.manual_button.invoke()
             self.assertEqual(app.save_commands.get_nowait(), (row.id, action))
         app.tracked_rows[row.id] = {'source': 'save'}

@@ -3,8 +3,10 @@
 Le catalogue 0.8.4 fourni contient 434 checks dont l’indicateur natif de
 destruction est connu, ainsi que trois chansons et la récompense de
 Darunia dont l’événement est identifiable.
-Les tests sur `progress.sav` synthétique couvrent les objets de progression,
-les consommables, les coffres et les événements de chanson. Ils vérifient
+Les tests sur `progress.sav` synthétique vérifient qu’une source détruite
+ou un consommable apparu laisse le check ouvert. Le drapeau préparé
+au ramassage, les objets de progression, les coffres et les événements
+de chanson sont aussi couverts. Les tests vérifient
 la lecture en mémoire complète et partielle, le retour à une sauvegarde
 antérieure, le rejet d’une autre seed et l’exclusion de l’indicateur
 d’Impa que le mode de saut du château peut prévalider. La lecture de ces

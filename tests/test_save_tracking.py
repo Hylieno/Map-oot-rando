@@ -145,7 +145,7 @@ class SaveTrackingTests(unittest.TestCase):
             self.assertFalse(update.rows[alias]['completed'])
             self.assertFalse(update.rows[bean]['completed'])
 
-    def test_checks_use_verified_breakage_or_the_chest_opening_flag_regardless_of_reward(self):
+    def test_only_pickup_or_chest_opening_confirms_collection(self):
         from unittest.mock import Mock
 
         sources = {
@@ -165,30 +165,34 @@ class SaveTrackingTests(unittest.TestCase):
             folder = Path(directory)
             save = folder / 'progress.sav'
             store = StateStore(write_seed(folder, source_rewards=rewards), ids.values())
-            write_save(save, broken=(70, 71, 72, 73, 74, 75, 77, 78), flags=(1073, 1076))
+            write_save(save, broken=(70, 71, 72, 73, 74, 75, 77, 78), flags=(1073, 1074, 1076, 1077))
             before = save.read_bytes()
             reader = Mock()
             connection = SaveConnection(folder, save, store, live_factory=lambda: reader)
             update = connection.refresh()
             self.assertEqual({key for key, ident in ids.items() if update.states[ident] == 'completed'},
-                             {70, 71, 72, 73, 74, 75, 76, 78})
-            self.assertEqual(update.rows[ids[70]]['source'], 'source_break')
+                             {74, 76})
+            self.assertTrue(update.rows[ids[70]]['source_destroyed'])
             self.assertFalse(update.rows[ids[70]]['observed'])
             self.assertEqual(update.rows[ids[70]]['reward'], '')
-            self.assertEqual(update.rows[ids[73]]['source'], 'save')
-            self.assertEqual(update.rows[ids[73]]['reward'], 'TBox_DekuNutBundle')
+            self.assertTrue(update.rows[ids[73]]['untracked'])
+            self.assertFalse(update.rows[ids[73]]['observed'])
+            self.assertFalse(update.rows[ids[77]]['observed'])
+            self.assertFalse(update.rows[ids[77]].get('source_destroyed', False))
             self.assertEqual(update.rows[ids[76]]['source'], 'save')
-            self.assertEqual(update.rows[ids[74]]['source'], 'source_break')
-            self.assertEqual(update.rows[ids[74]]['reward'], '')
-            self.assertIsNone(update.rows[ids[74]].get('manual_confirmation'))
+            self.assertEqual(update.rows[ids[74]]['source'], 'save')
+            self.assertEqual(update.rows[ids[74]]['reward'], 'Item_BombBag_Small')
+            self.assertTrue(update.rows[ids[75]]['manual_confirmation'])
             reader.snapshot.return_value = dict(bool={100: True}, bool64_complete=False, sha256='partial')
-            self.assertEqual(connection.refresh(live=True).rows[ids[70]]['source'], 'source_break')
+            self.assertTrue(connection.refresh(live=True).rows[ids[70]]['source_destroyed'])
             self.assertEqual(save.read_bytes(), before)
             write_save(save)
             self.assertEqual(connection.refresh().states[ids[70]], 'unknown')
             reader.snapshot.return_value = dict(bool={100: True}, bool64={70: True},
                                                 bool64_complete=True, sha256='broken-live')
-            self.assertEqual(connection.refresh(live=True).states[ids[70]], 'completed')
+            update = connection.refresh(live=True)
+            self.assertEqual(update.states[ids[70]], 'unknown')
+            self.assertTrue(update.rows[ids[70]]['source_destroyed'])
             reader.snapshot.return_value['bool'] = {100: False}
             self.assertEqual(connection.refresh(live=True).states[ids[70]], 'unknown')
             write_save(save, linked=False, broken=(70,))
@@ -208,19 +212,23 @@ class SaveTrackingTests(unittest.TestCase):
             trigger = murmur3(trigger_flag_name(ident))
             tracking = json.loads(tracking_path.read_bytes())
             tracking['trigger_flags'] = {ident: trigger}
-            payload = json.dumps(tracking).encode()
-            tracking_path.write_bytes(payload)
             manifest = json.loads(manifest_path.read_bytes())
-            manifest['tracking']['sha256'] = hashlib.sha256(payload).hexdigest()
-            manifest_path.write_text(json.dumps(manifest), encoding='utf-8')
-            write_save(save, broken=(70,))
-            session = SaveConnection(folder, save, StateStore(seed_id, (ident,)), manual_dir=folder / 'manual')
-            self.assertEqual(session.refresh().states[ident], 'unknown')
-            write_save(save, broken=(70,), flags=(trigger,))
-            update = session.refresh()
-            self.assertEqual(update.states[ident], 'completed')
-            self.assertEqual(update.rows[ident]['source'], 'instrumented_trigger')
-            self.assertEqual(update.rows[ident]['reward'], '')
+            for prepared in (False, True):
+                with self.subTest(pickup_triggers=prepared):
+                    if prepared:
+                        tracking['pickup_triggers'] = True
+                    payload = json.dumps(tracking).encode()
+                    tracking_path.write_bytes(payload)
+                    manifest['tracking']['sha256'] = hashlib.sha256(payload).hexdigest()
+                    manifest_path.write_text(json.dumps(manifest), encoding='utf-8')
+                    write_save(save, broken=(70,), flags=(1070,))
+                    session = SaveConnection(folder, save, StateStore(seed_id, (ident,)), manual_dir=folder / 'manual')
+                    self.assertEqual(session.refresh().states[ident], 'unknown')
+                    write_save(save, broken=(70,), flags=(1070, trigger))
+                    update = session.refresh()
+                    self.assertEqual(update.states[ident], 'completed' if prepared else 'unknown')
+                    self.assertEqual(update.rows[ident]['source'], 'instrumented_trigger' if prepared else '')
+                    self.assertEqual(update.rows[ident]['reward'], '')
 
     def test_song_events_count_without_a_reward_and_ignore_preset_story_flags(self):
         from unittest.mock import Mock
@@ -377,16 +385,17 @@ class SaveTrackingTests(unittest.TestCase):
             save = folder / 'progress.sav'
             manual = folder / 'manual'
             seed_id = write_seed(folder, source_rewards={
-                tree: (77, 'TBox_Rupee_Green', 'Obj_Tree_A_01'),
+                tree: (77, 'Obj_Heart_Piece', 'Obj_Tree_A_01'),
                 rock: (70, 'TBox_Rupee_Green', 'Obj_BrokenRock_A_01'),
             })
             store = StateStore(seed_id, (tree, rock))
             write_save(save)
             before = save.read_bytes()
             connection = SaveConnection(folder, save, store, manual_dir=manual)
-            update = connection.refresh([(tree, True), (rock, True)])
+            update = connection.refresh([(tree, True)])
             self.assertEqual(update.states[tree], 'completed')
             self.assertEqual(update.states[rock], 'unknown')
+            self.assertTrue(update.rows[rock]['manual_confirmation'])
             self.assertFalse(update.rows[tree]['observed'])
             self.assertEqual(update.rows[tree]['reward'], '')
             self.assertEqual(update.rows[tree]['source'], 'manual')
@@ -397,7 +406,7 @@ class SaveTrackingTests(unittest.TestCase):
             write_save(save, flags=(1077,))
             automatic = connection.refresh([(tree, False)])
             self.assertEqual(automatic.rows[tree]['source'], 'save')
-            self.assertEqual(automatic.rows[tree]['reward'], 'TBox_Rupee_Green')
+            self.assertEqual(automatic.rows[tree]['reward'], 'Obj_Heart_Piece')
             write_save(save)
             self.assertEqual(connection.refresh().states[tree], 'unknown')
 

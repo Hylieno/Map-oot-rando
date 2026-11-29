@@ -797,6 +797,7 @@ def _prepare_files(nup_path, source, manifest, tracking, skulltulas):
         else:
             encoded.update({path: recompress(raw, original(path), compression) for path, raw in existing.items()})
     tracking['trigger_flags'] = flags
+    tracking['pickup_triggers'] = True
     payload = json.dumps(tracking, ensure_ascii=False, indent=2).encode('utf-8')
     manifest['tracking']['sha256'] = sha256(payload).hexdigest()
     for resource, binary in encoded.items():

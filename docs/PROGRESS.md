@@ -1,5 +1,13 @@
 # Suivi du déclenchement des checks — 28 novembre 2026
 
+Le tracker affiche la destruction d’une source dans le détail sans
+valider la collecte. Dans la seed de référence, 367 drapeaux natifs de
+consommables peuvent être écrits dès l’apparition de l’objet. Le tracker
+utilise les nouveaux drapeaux préparés au ramassage pour ces checks.
+Les anciens drapeaux expérimentaux de chute ou de défaite restent
+insuffisants pour confirmer une collecte. L’ouverture des coffres garde
+son signal natif.
+
 La préparation peut suivre un article de boutique d’origine à partir des
 actions natives de remise. Elle associe le type d’article et le numéro
 d’étal au lien de vente du marchand. Chaque étal reçoit son propre
@@ -123,15 +131,14 @@ restaure les originaux si la validation échoue et sait récupérer une
 préparation interrompue au prochain essai. Les tests synthétiques comparent
 le mod préparé sur place à celui généré en copie et couvrent la réimportation.
 
-La carte valide un check à partir de l’indicateur de son action, quel que
-soit l’objet prévu. Elle lit l’indicateur de destruction de la source,
-l’ouverture de coffre signalée par OotrR ou un événement de chanson
-identifié. La mémoire et la sauvegarde fournissent ces indicateurs selon
-leur disponibilité. Le détail distingue l’action de la récompense reçue.
-Les checks qui exposent uniquement la collecte utilisent ce signal d’OotrR.
+La carte lit l’ouverture de coffre signalée par OotrR et les événements
+de chanson identifiés. La mémoire et la sauvegarde fournissent ces
+indicateurs selon leur disponibilité. Le détail indique aussi la
+destruction d’une source en attente de confirmation de ramassage.
+Les checks qui exposent un signal fiable de collecte dans OotrR l’utilisent.
 La carte lit aussi l’événement de la récompense de Darunia quand la seed
 expose la règle de suivi correspondante. Pour un check sans signal de
-déclenchement vérifiable, **Confirmer le déclenchement** enregistre
+collecte fiable, **Confirmer la collecte** enregistre
 une confirmation réversible, dans la carte, pour la seed et le fichier
 de sauvegarde suivis.
 

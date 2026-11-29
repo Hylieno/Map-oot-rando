@@ -75,6 +75,19 @@ def source_break_flags(metadata):
     return flags
 
 
+def repeatable_drop_collections(metadata):
+    """Find OotrR's per-drop flags and identify those writable as soon as the drop appears."""
+    from oot_rando.patching.repeatable_adapter import is_minor_reward
+
+    checks = metadata.get('checks', {})
+    return {
+        record['id']: (str(record['flag_hash']), is_minor_reward(record.get('canonical', '')))
+        for record in metadata.get('repeatables', ())
+        if record.get('kind') == 'pickup' and 'flag_hash' in record
+        and checks.get(record['id'], {}).get('collection') == {'type': 'bool', 'hash': str(record['flag_hash'])}
+    }
+
+
 def event_trigger_flags(metadata, manifest):
     """Match proven native events with the seed's corresponding checks."""
     from oot_rando.patching.child_castle_skip import enabled as child_castle_skipped
@@ -151,9 +164,7 @@ class SaveConnection:
             def check_state(self, ident):
                 state = super().check_state(ident)
                 if not state['observed']:
-                    if ident in self.broken_sources:
-                        state.update(completed=True, source='source_break')
-                    elif ident in self.played_events:
+                    if ident in self.played_events:
                         state.update(completed=True, source='event_played')
                     elif ident in self.instrumented_triggers:
                         state.update(completed=True, source='instrumented_trigger')
@@ -161,6 +172,10 @@ class SaveConnection:
                         state.update(completed=True, source='save', observed=True)
                 if ident in self.native_pickup_flags or ident in self.trigger_flags:
                     state['untracked'] = False
+                elif ident in self.spawn_collections:
+                    state['untracked'] = True
+                if ident in self.broken_sources and not state['completed']:
+                    state['source_destroyed'] = True
                 if target := self.collection_aliases.get(ident):
                     original = self.check_state(target)
                     state['untracked'] = False
@@ -171,6 +186,11 @@ class SaveConnection:
                 elif not state['completed'] and ident in self.catalogue_ids and ident not in self.action_checks:
                     state['manual_confirmation'] = True
                 return state
+
+            def _collected(self, ref, snapshot, metadata):
+                if ref['type'] == 'bool' and ref['hash'] in self.spawn_flag_hashes:
+                    return None
+                return super()._collected(ref, snapshot, metadata)
 
             def _get_logic(self):
                 if (self._logic is not None or self._logic_error
@@ -230,9 +250,14 @@ class SaveConnection:
         if not self.session.metadata or not self.session.metadata.get('seed_marker'):
             raise ValueError('Cette seed OotrR ne contient pas de marqueur de suivi.')
         self.session.catalogue_ids = {row['id'] for row in self.session.checks}
+        drop_flags = repeatable_drop_collections(self.session.metadata)
+        self.session.spawn_collections = {ident: key for ident, (key, on_spawn) in drop_flags.items() if on_spawn}
+        self.session.spawn_flag_hashes = set(self.session.spawn_collections.values())
+        pickup_triggers = self.session.metadata.get('pickup_triggers') is True
         self.session.trigger_flags = {ident: key for ident, key in self.session.metadata.get('trigger_flags', {}).items()
                                       if ident in self.session.catalogue_ids and type(key) is int
-                                      and key == murmur3(trigger_flag_name(ident))}
+                                      and key == murmur3(trigger_flag_name(ident))
+                                      and (pickup_triggers or ident not in drop_flags and '#gs#' not in ident)}
         checks = self.session.metadata['checks']
         known = set(self.session.metadata.get('known_bool64', ()))
         # Vanilla crater tokens record the owner only after Link takes the token.
@@ -247,11 +272,10 @@ class SaveConnection:
             and not checks.get(ident, {}).get('collection') and ident not in self.session.trigger_flags
             and (checks.get(target, {}).get('collection') or target in self.session.trigger_flags)
         }
-        self.session.break_flags = {ident: key for ident, key in source_break_flags(self.session.metadata).items()
-                                    if ident not in self.session.trigger_flags}
+        self.session.break_flags = source_break_flags(self.session.metadata)
         self.session.event_flags = {ident: key for ident, key in event_trigger_flags(
             self.session.metadata, self.session.manifest).items() if ident not in self.session.trigger_flags}
-        self.session.action_checks = (self.session.break_flags.keys() | self.session.event_flags.keys()
+        self.session.action_checks = (self.session.event_flags.keys()
                                       | chest_opening_checks(self.session.metadata, self.session.manifest))
         self.ids = tuple(store.states)
         self.directory = manual_dir if manual_dir is not None else local_tracker_dir() / 'manual'

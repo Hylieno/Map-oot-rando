@@ -16,6 +16,8 @@ Preparation runs once per seed. Backups of the modified original files are saved
 
 Restart the game to load the prepared mod and begin a new game. You can reimport an already prepared mod while the game is running. Enable **Mémoire du jeu** (Game memory) and defeat a Gold Skulltula. The check should stay open while the reward is on the ground and switch to **Récupéré** (Collected) when Link picks it up, even at full capacity. Save and reload to verify that it remains complete. To test this behavior after using an earlier preview, start from the original mod folder.
 
+The map can show that a source was broken while its reward is still unconfirmed. Prepare the original mod with the current build to enable pickup tracking for checks whose native flag can be set as soon as the reward appears.
+
 ## Run locally
 
 Use Python with Tkinter to run the app from source. On Windows x64, install Python with Tcl/Tk and run these commands in the repository.

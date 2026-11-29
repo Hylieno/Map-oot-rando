@@ -1755,7 +1755,7 @@ class MapApplication:
         tracker = self.tracked_rows.get(row.id, {})
         action = tracker.get('manual_confirmation')
         if action is not None and self.store.connection in {'save', 'live'}:
-            self.manual_button.configure(text='Confirmer le déclenchement' if action else 'Annuler la confirmation')
+            self.manual_button.configure(text='Confirmer la collecte' if action else 'Annuler la confirmation')
             self.manual_button.state(['!disabled'])
             self.manual_button.pack(side='bottom', fill='x', pady=(4, 0))
         else:
@@ -1771,11 +1771,11 @@ class MapApplication:
                          + (f'\nEntrée affichée (XYZ) : {row.entrance}' if row.entrance else '')
                          + ('\nHors du fond de carte' if self.outside(row) else '')
                          + (f'\nObjet obtenu : {tracker["reward"]}' if tracker.get('reward') else '')
-                         + ('\nCollecte sans indicateur de sauvegarde' if tracker.get('untracked') else '')
-                         + ('\nDéclenchement confirmé manuellement' if tracker.get('source') == 'manual' else '')
-                         + ('\nValidé par la destruction de la source' if tracker.get('source') == 'source_break' else '')
+                         + ('\nCollecte sans signal automatique fiable' if tracker.get('untracked') else '')
+                         + ('\nCollecte confirmée manuellement' if tracker.get('source') == 'manual' else '')
+                         + ('\nSource détruite, ramassage à confirmer' if tracker.get('source_destroyed') else '')
                          + ('\nValidé par l’événement du jeu' if tracker.get('source') == 'event_played' else '')
-                         + ('\nValidé par le signal de déclenchement de la seed'
+                         + ('\nCollecte signalée par le mod'
                             if tracker.get('source') == 'instrumented_trigger' else '')
                          + ('\nÂmes manquantes : ' + ', '.join(tracker['missing_souls'])
                             if tracker.get('missing_souls') else ''))
