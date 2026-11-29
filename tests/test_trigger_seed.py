@@ -23,6 +23,35 @@ def ainb_node(index, node_type, children=()):
             'Plugs': {'Child': [{'Node Index': i, 'Name': ''} for i in children]} if children else {}}
 
 
+def pickup_capacity_graph(filename, collection, canonical, *, minor=False):
+    from oot_rando.patching.ap_mailbox import ainb_to_binary
+    from oot_rando.patching.repeatable_adapter import ainb_default, stable_guid
+
+    first = ainb_node(0, 'Element_Sequential' if minor else 'Element_BoolSelector', (1,))
+    capacity = ainb_node(1, 'Element_BoolSelector')
+    if not minor:
+        first['GUID'] = stable_guid(collection + '/first-only')
+        first['Plugs']['Child'] = [{'Node Index': 4, 'Name': 'True'}, {'Node Index': 1, 'Name': 'False'}]
+    capacity.update(GUID=stable_guid(collection + '/guard'), Queries=[2])
+    capacity['Plugs']['Child'] = [{'Node Index': 3, 'Name': 'True'}, {'Node Index': 4, 'Name': 'False'}]
+    query = ainb_node(2, 'UserDefined')
+    query.update(Name='QueryPouchMgrIsEnablePushToPouch', GUID=stable_guid(collection + '/can-add'))
+    query['Flags'] = ['Is Query']
+    query['Parameters']['Inputs']['String'] = [ainb_default('ActorName', canonical)]
+    payout = ainb_node(3, 'Element_Sequential', (5,))
+    payout['GUID'] = stable_guid(collection + '/sequence')
+    noop, push, saved = (ainb_node(i, 'UserDefined') for i in (4, 5, 6))
+    noop['Name'], push['Name'] = 'OneshotDoNothing', 'OneShotPouchContentPushToPouchOwnInEvent'
+    saved.update(Name='QueryGetNonStructGameDataBool', Flags=['Is Query'])
+    return ainb_to_binary({
+        'Version': 0x408, 'Filename': filename, 'Category': 'AI', 'Blackboard ID': 0,
+        'Parent Blackboard ID': 0, 'Commands': [{'Name': 'Root', 'Root Node Index': 0,
+                                                 'GUID': '00000000-0000-0000-0000-000000000010'}],
+        'Nodes': [first, capacity, query, payout, noop, push, saved],
+        'Replacement Table': [], 'Modules': [], 'Has Section 0x6C': True,
+    })
+
+
 @unittest.skipUnless(find_spec('oot_rando') and find_spec('evfl') and find_spec('ainb'),
                      'Pinned OotrR and binary format readers are required')
 class TriggerSeedTests(unittest.TestCase):
@@ -31,8 +60,6 @@ class TriggerSeedTests(unittest.TestCase):
         from oot_rando.formats import byml_codec as codec
         from oot_rando.formats.inspect_resources import sarc
         from oot_rando.game.tracking_metadata import GAMEDATA
-        from oot_rando.patching.ap_mailbox import ainb_to_binary
-        from oot_rando.patching.repeatable_adapter import ainb_default, stable_guid
         from oot_rando.patching.soul_adapter import murmur3
 
         ident = 'HyruleField#letter#474136620438465634'
@@ -48,27 +75,7 @@ class TriggerSeedTests(unittest.TestCase):
 
         for canonical in ('TBox_Rupee_Green', 'Item_BombBundle_Small', 'TBox_DekuNutBundle'):
             with self.subTest(canonical=canonical):
-                first, capacity = (ainb_node(index, 'Element_BoolSelector') for index in (0, 1))
-                for node, suffix, true, false in ((first, '/first-only', 4, 1), (capacity, '/guard', 3, 4)):
-                    node['GUID'] = stable_guid(collection + suffix)
-                    node['Plugs'] = {'Child': [{'Node Index': true, 'Name': 'True'},
-                                               {'Node Index': false, 'Name': 'False'}]}
-                capacity['Queries'] = [2]
-                query = ainb_node(2, 'UserDefined')
-                query.update(Name='QueryPouchMgrIsEnablePushToPouch', GUID=stable_guid(collection + '/can-add'))
-                query['Flags'] = ['Is Query']
-                query['Parameters']['Inputs']['String'] = [ainb_default('ActorName', canonical)]
-                payout = ainb_node(3, 'Element_Sequential', (5,))
-                payout['GUID'] = stable_guid(collection + '/sequence')
-                noop, push = (ainb_node(i, 'UserDefined') for i in (4, 5))
-                noop['Name'], push['Name'] = 'OneshotDoNothing', 'OneShotPouchContentPushToPouchOwnInEvent'
-                graph = ainb_to_binary({
-                    'Version': 0x408, 'Filename': filename, 'Category': 'AI', 'Blackboard ID': 0,
-                    'Parent Blackboard ID': 0, 'Commands': [{'Name': 'Root', 'Root Node Index': 0,
-                                                             'GUID': '00000000-0000-0000-0000-000000000010'}],
-                    'Nodes': [first, capacity, query, payout, noop, push],
-                    'Replacement Table': [], 'Modules': [], 'Has Section 0x6C': True,
-                })
+                graph = pickup_capacity_graph(filename, collection, canonical)
                 original = ainb.AINB.from_binary(graph).as_dict()
                 pack = {
                     f'Actor/{actor}.engine__actor__ActorParam.bgyml': byml({'Components': {
@@ -305,25 +312,33 @@ class TriggerSeedTests(unittest.TestCase):
         from oot_rando.formats.inspect_resources import sarc
         from oot_rando.game.tracking_metadata import GAMEDATA
         from oot_rando.patching.ap_mailbox import ainb_to_binary
+        from oot_rando.patching.repeatable_adapter import LARGE_GET_TYPE, stable_guid
         from oot_rando.formats.evfl_tools import parse_flow
         from oot_rando.patching.event_patch import add_collection_markers
         from oot_rando.patching.soul_adapter import murmur3
 
         tree = 'KokiriForest#trees#77'
         song = 'song#Song from Saria'
-        actor = 'Obj_RandoOnce_' + sha256(tree.encode()).hexdigest()[:16]
+        key = sha256(tree.encode()).hexdigest()[:16]
+        actor = 'Obj_RandoOnce_' + key
+        filename = f'RandoOnce_{key}.event.root'
+        member = f'AI/{filename}.ainb'
+        pouch_path = 'Component/PouchContentParam/Tree.bgyml'
+        canonical = 'TBox_Rupee_Green'
         pack_path = f'Pack/Actor/{actor}.pack.zs'
         root = f'AI/{actor}.root.ainb'
         event_path = 'Event/EventFlow/Fixture.bfevfl.zs'
-        tree_collection = 'Rando.Check.fixture-tree'
+        tree_collection = 'Rando.Check.' + key
         song_collection = f'RandoCheck.fixture.{song}'
 
+        mark = ainb_node(2, 'Element_BoolSelector')
+        mark['GUID'] = stable_guid(tree_collection + '/drop-mark-if-room')
         drop = ainb_to_binary({
             'Version': 0x408, 'Filename': actor + '.root', 'Category': 'AI', 'Blackboard ID': 0,
             'Parent Blackboard ID': 0, 'Commands': [{'Name': 'Root', 'Root Node Index': 0,
                                                      'GUID': '00000000-0000-0000-0000-000000000010'}],
             'Nodes': [ainb_node(0, 'Element_Simultaneous', (1,)),
-                      ainb_node(1, 'Element_Sequential', (2,)), ainb_node(2, 'Element_Sequential')],
+                      ainb_node(1, 'Element_Sequential', (2, 3)), mark, ainb_node(3, 'Element_Sequential')],
             'Replacement Table': [], 'Modules': [], 'Has Section 0x6C': True,
         })
 
@@ -352,7 +367,16 @@ class TriggerSeedTests(unittest.TestCase):
         flags = [tree_collection, song_collection]
         raw = {
             event_path: marked,
-            pack_path: byml_codec.build_sarc({root: drop, 'keep.bin': b'unchanged'}),
+            pack_path: byml_codec.build_sarc({
+                root: drop, 'keep.bin': b'unchanged',
+                member: pickup_capacity_graph(filename, tree_collection, canonical, minor=True),
+                pouch_path: byml_codec.dump({'endian': '<', 'version': 7, 'root': {
+                    'PlayGetEventManyTimes': False, 'IsPlayGetEventPouchMax': True,
+                }}),
+                f'Actor/{actor}.engine__actor__ActorParam.bgyml': byml_codec.dump({
+                    'endian': '<', 'version': 7, 'root': {'Components': {'PouchContentRef': '?' + pouch_path}},
+                }),
+            }),
             GAMEDATA: byml_codec.dump({'endian': '<', 'version': 7, 'root': {
                 'Data': {'Bool': [{'Hash': byml_codec.U32(murmur3(flag)), 'DefaultValue': False,
                                   'ResetTypeValue': 8, 'SaveFileIndex': 0} for flag in flags]},
@@ -366,7 +390,8 @@ class TriggerSeedTests(unittest.TestCase):
                 song: {'collection': {'type': 'bool', 'hash': str(murmur3(song_collection))}},
                 'unrelated': {'collection': None},
             },
-            'repeatables': [{'id': tree, 'actor': actor, 'kind': 'pickup', 'flag_hash': murmur3(tree_collection)}],
+            'repeatables': [{'id': tree, 'actor': actor, 'kind': 'pickup', 'flag_hash': murmur3(tree_collection),
+                             'flag': tree_collection, 'event_filename': filename, 'canonical': canonical}],
             'event_markers': {event_path: markers},
         }
         resources, triggers = prepare_trigger_resources({'files': dict.fromkeys(raw)}, tracking, raw.__getitem__)
@@ -381,9 +406,16 @@ class TriggerSeedTests(unittest.TestCase):
         self.assertEqual(pack['keep.bin'], b'unchanged')
         ai = ainb.AINB.from_binary(pack[root]).as_dict()
         children = ai['Nodes'][1]['Plugs']['Child']
-        setter = ai['Nodes'][children[0]['Node Index']]
+        self.assertEqual([plug['Node Index'] for plug in children], [3])
+        self.assertFalse(any(node['Name'] == 'OneShotSetNonStructGameDataBool' for node in ai['Nodes']))
+        pouch = byml_codec.load(pack[pouch_path])['root']
+        self.assertTrue(pouch['PlayGetEventManyTimes'])
+        self.assertEqual(pouch['GetType'], LARGE_GET_TYPE)
+        nodes = ainb.AINB.from_binary(pack[member]).as_dict()['Nodes']
+        first_only = nodes[nodes[0]['Plugs']['Child'][0]['Node Index']]
+        wrapper = nodes[first_only['Plugs']['Child'][1]['Node Index']]
+        setter = nodes[wrapper['Plugs']['Child'][0]['Node Index']]
         self.assertEqual(setter['Parameters']['Inputs']['String'][0]['Default Value'], trigger_flag_name(tree))
-        self.assertEqual(children[1]['Node Index'], 2)
 
         chart = parse_flow(resources[event_path]).flowchart
         first = chart.entry_points[0].main_event.v
@@ -452,7 +484,7 @@ class TriggerSeedTests(unittest.TestCase):
         from oot_rando.game.tracking_metadata import GAMEDATA
         from oot_rando.patching.ap_mailbox import ainb_to_binary
         from oot_rando.patching.randomize_kokiri import RESTBL
-        from oot_rando.patching.repeatable_adapter import EVENT_PACK
+        from oot_rando.patching.repeatable_adapter import EVENT_MEMBER, EVENT_PACK
         from oot_rando.patching.soul_adapter import RSDB_FILES, murmur3
         from oot_rando.randomizer.artifact import read_artifact
 
@@ -479,19 +511,21 @@ class TriggerSeedTests(unittest.TestCase):
                   'Dynamic': {'Drop__DropActor': reward, 'Enemy_Skulltula_Gold_Nocturnal': True}}
         other = {'Gyaml': reward, 'Hash': codec.U64(74)}
         native_spider = {'Gyaml': spider['Gyaml'], 'Hash': codec.U64(73)}
-        root = ainb_node(0, 'Element_Sequential')
+        root = ainb_node(0, 'Element_Sequential', (1,))
+        push = ainb_node(1, 'UserDefined')
+        push['Name'] = 'OneShotPouchContentPushToPouchOwnInEvent'
         root['Flags'] = ['Is Root Node']
         graph = ainb_to_binary({
             'Version': 0x408, 'Filename': 'Token.root', 'Category': 'AI', 'Blackboard ID': 0,
             'Parent Blackboard ID': 0, 'Commands': [{'Name': 'Root', 'Root Node Index': 0,
                                                      'GUID': '00000000-0000-0000-0000-000000000010'}],
-            'Nodes': [root], 'Replacement Table': [], 'Modules': [], 'Has Section 0x6C': True,
+            'Nodes': [root, push], 'Replacement Table': [], 'Modules': [], 'Has Section 0x6C': True,
         })
         raw = {
             first_map: byml({'Actors': [spider, {**spider, 'Hash': codec.U64(72)}, other]}),
             second_map: byml({'Actors': [spider]}),
             third_map: byml({'Actors': [native_spider]}),
-            EVENT_PACK: codec.build_sarc({'AI/Token.root.ainb': graph}),
+            EVENT_PACK: codec.build_sarc({EVENT_MEMBER: graph}),
             GAMEDATA: byml({'Data': {'Bool': [{'Hash': codec.U32(100), 'DefaultValue': False,
                                               'ResetTypeValue': 8, 'SaveFileIndex': 0}]}, 'MetaData': {
                 'AllDataSaveSize': 16, 'AllDataSaveOffset': 16, 'SaveDataSize': [16], 'SaveDataOffsetPos': [16],
@@ -605,7 +639,7 @@ class TriggerSeedTests(unittest.TestCase):
                 path = f'Pack/Actor/{alias}.pack.zs'
                 files = sarc(prepared(path))
                 self.assertLessEqual(len(alias), 25)
-                member = f'AI/{alias}.root.ainb'
+                member = f'AI/{alias}.event.root.ainb'
                 self.assertGreater(allocation(prepared(RESTBL), member), len(files[member]))
                 self.assertGreater(allocation(prepared(RESTBL), path), len(prepared(path)))
                 script = ainb.AINB.from_binary(files[member]).as_dict()
@@ -615,6 +649,13 @@ class TriggerSeedTests(unittest.TestCase):
                 self.assertEqual(setter['Parameters']['Inputs']['String'][0]['Default Value'], trigger_flag_name(ident))
                 self.assertEqual(original, {**root, 'Flags': []})
                 self.assertEqual(files['Component/Reward.bgyml'], byml({'PouchActor': 'unchanged'}))
+                actor_param = codec.load(files[f'Actor/{alias}.engine__actor__ActorParam.bgyml'])['root']['Components']
+                self.assertEqual(actor_param['AIInfoRef'], '?AI/Token.bgyml')
+                event_details = codec.load(files[actor_param['EventPerformerRef'][1:]])['root']
+                self.assertEqual(event_details['EventUniqueAin'], f'Work/AI/Root/Event/{alias}.event.root.ain')
+                pouch = codec.load(files[actor_param['PouchContentRef'][1:]])['root']
+                self.assertTrue(pouch['IsPlayGetEventPouchMax'])
+                self.assertEqual(pouch['PouchActor'], 'unchanged')
                 row = next(row for row in codec.load(prepared(RSDB_FILES['ActorInfo']))['root']
                            if row['__RowId'] == alias)
                 self.assertEqual(row['Unchanged'], tracking['checks'][ident]['actor'])

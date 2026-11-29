@@ -14,7 +14,7 @@ Close the game before preparing a mod for the first time. In **Importer mon jeu 
 
 Preparation runs once per seed. Backups of the modified original files are saved in `map-oot-rando-backup/originaux`. The `changes.json` file records which resources were newly added. If preparation is interrupted, import again with the same option selected to resume. To prepare a separate copy for testing, use **Carte → Préparer une seed de test (expérimental)**.
 
-Restart the game to load the prepared mod and begin a new game. You can reimport an already prepared mod while the game is running. Enable **Mémoire du jeu** (Game memory), defeat a Gold Skulltula, and leave the reward on the ground. Check that the map marks it as **Récupéré** (Collected), then save and reload to verify that the check remains complete. Tracking Skulltulas before pickup is experimental.
+Restart the game to load the prepared mod and begin a new game. You can reimport an already prepared mod while the game is running. Enable **Mémoire du jeu** (Game memory) and defeat a Gold Skulltula. The check should stay open while the reward is on the ground and switch to **Récupéré** (Collected) when Link picks it up, even at full capacity. Save and reload to verify that it remains complete. To test this behavior after using an earlier preview, start from the original mod folder.
 
 ## Run locally
 

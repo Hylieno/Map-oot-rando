@@ -256,27 +256,24 @@ def add_scrub_triggers(raw, checks):
     return result, tracked, set(all_flags.values())
 
 
-def add_drop_trigger(raw, flag):
-    """Add a setter to the private drop AI's one-time startup sequence."""
+def remove_drop_spawn_collection(raw, collection):
+    """Remove OotrR's early collection write for a minor drop."""
     import ainb
     from oot_rando.patching.ap_mailbox import ainb_to_binary
-    from oot_rando.patching.repeatable_adapter import _flag_setter, stable_guid
+    from oot_rando.patching.repeatable_adapter import stable_guid
 
     script = ainb.AINB.from_binary(raw)
     document = script.as_dict()
     nodes = document['Nodes']
-    roots = [c['Root Node Index'] for c in document['Commands'] if c['Name'] == 'Root']
-    if document['Version'] != 0x408 or len(roots) != 1 or nodes[roots[0]]['Node Type'] != 'Element_Simultaneous':
-        raise ValueError('Graphe de récompense inattendu.')
-    starts = [nodes[p['Node Index']] for p in nodes[roots[0]]['Plugs']['Child']
-              if nodes[p['Node Index']]['Node Type'] == 'Element_Sequential']
-    if len(starts) != 1 or any(p['Name'] == 'IsLoop' and p['Default Value']
-                               for p in starts[0].get('Properties', {}).get('Bool', ())):
-        raise ValueError('Démarrage de la récompense ambigu ou absent.')
-    children = starts[0]['Plugs']['Child']
-    index = len(nodes)
-    children.insert(0, {'Node Index': index, 'Name': ''})
-    nodes.append(_flag_setter(index, flag, stable_guid(flag + '/map-trigger')))
+    marker = next((node for node in nodes if node['GUID'] == stable_guid(collection + '/drop-mark-if-room')), None)
+    if marker is None:
+        return raw
+    # Keep the original node table so unrelated links retain their indices.
+    parents = [plugs for node in nodes if (plugs := node.get('Plugs', {}).get('Child'))
+               and any(plug['Node Index'] == marker['Node Index'] for plug in plugs)]
+    if marker['Node Type'] != 'Element_BoolSelector' or len(parents) != 1:
+        raise ValueError('Déclenchement de la collecte à l’apparition ambigu.')
+    parents[0][:] = [plug for plug in parents[0] if plug['Node Index'] != marker['Node Index']]
     patched = ainb.AINB.from_dict(document)
     patched.blackboard = script.blackboard
     binary = patched.to_binary() if script.blackboard else ainb_to_binary(document)
@@ -285,11 +282,11 @@ def add_drop_trigger(raw, flag):
     return binary
 
 
-def add_placed_pickup_trigger(raw, filename, collection, canonical, flag):
+def add_private_pickup_trigger(raw, filename, collection, canonical, flag):
     """Record the private item pickup even when the pouch rejects the increase."""
     import ainb
     from oot_rando.patching.ap_mailbox import ainb_to_binary
-    from oot_rando.patching.repeatable_adapter import _flag_setter, ainb_default, stable_guid
+    from oot_rando.patching.repeatable_adapter import _bool_selector, _flag_setter, ainb_default, stable_guid
 
     script = ainb.AINB.from_binary(raw)
     document = script.as_dict()
@@ -298,18 +295,20 @@ def add_placed_pickup_trigger(raw, filename, collection, canonical, flag):
     first, capacity, query, sequence = (by_guid.get(stable_guid(collection + suffix))
                                        for suffix in ('/first-only', '/guard', '/can-add', '/sequence'))
     if (document['Version'] != 0x408 or document['Filename'] != filename
-            or not all((first, capacity, query, sequence))
-            or first['Node Type'] != 'Element_BoolSelector' or capacity['Node Type'] != 'Element_BoolSelector'
+            or not all((capacity, query, sequence))
+            or capacity['Node Type'] != 'Element_BoolSelector'
             or capacity['Queries'] != [query['Node Index']]
             or query['Name'] != 'QueryPouchMgrIsEnablePushToPouch'
             or query['Parameters']['Inputs'].get('String') != [ainb_default('ActorName', canonical)]
             or sequence['Node Type'] != 'Element_Sequential'):
         raise ValueError('Événement de ramassage au sol inattendu.')
-    branches = first['Plugs'].get('Child', ())
-    confirmed = [plug for plug in branches if plug['Name'] == 'False' and plug['Node Index'] == capacity['Node Index']]
+    confirmed = [plug for node in nodes for plug in node.get('Plugs', {}).get('Child', ())
+                 if plug['Node Index'] == capacity['Node Index']]
     choices = {plug['Name']: nodes[plug['Node Index']] for plug in capacity['Plugs'].get('Child', ())}
-    if (len(confirmed) != 1 or choices.get('True') is not sequence
-            or choices.get('False', {}).get('Name') != 'OneshotDoNothing'):
+    noop = choices.get('False', {})
+    if (not confirmed or choices.get('True') is not sequence or noop.get('Name') != 'OneshotDoNothing'
+            or first is not None and (first['Node Type'] != 'Element_BoolSelector' or len(confirmed) != 1
+                                      or confirmed[0] not in first['Plugs']['Child'] or confirmed[0]['Name'] != 'False')):
         raise ValueError('Contrôle de capacité de l’objet au sol inattendu.')
 
     setter = _flag_setter(len(nodes), flag, stable_guid(flag + '/placed-pickup'))
@@ -317,8 +316,24 @@ def add_placed_pickup_trigger(raw, filename, collection, canonical, flag):
     wrapper.update({'Node Index': len(nodes) + 1, 'GUID': stable_guid(flag + '/placed-sequence'),
                     'Plugs': {'Child': [{'Node Index': node['Node Index'], 'Name': ''}
                                        for node in (setter, capacity)]}})
-    confirmed[0]['Node Index'] = wrapper['Node Index']
     nodes.extend((setter, wrapper))
+    entry_index = wrapper['Node Index']
+    if first is None:
+        # Minor drops originally wrote collection at spawn and had no
+        # first-collection guard in the get event.
+        template = next((node for node in nodes if node['Name'] == 'QueryGetNonStructGameDataBool'), None)
+        if template is None:
+            raise ValueError('Contrôle de première collecte de l’objet absent.')
+        saved = deepcopy(template)
+        saved.update({'Node Index': len(nodes), 'GUID': stable_guid(flag + '/pickup-collected'),
+                      'Queries': [], 'Plugs': {}})
+        saved['Parameters']['Inputs']['String'] = [ainb_default('GameDataFullName', collection)]
+        nodes.append(saved)
+        entry_index = len(nodes)
+        nodes.append(_bool_selector(capacity, entry_index, stable_guid(flag + '/pickup-first-only'),
+                                    saved['Node Index'], noop['Node Index'], wrapper['Node Index']))
+    for plug in confirmed:
+        plug['Node Index'] = entry_index
     patched = ainb.AINB.from_dict(document)
     patched.blackboard = script.blackboard
     binary = patched.to_binary() if script.blackboard else ainb_to_binary(document)
@@ -327,8 +342,8 @@ def add_placed_pickup_trigger(raw, filename, collection, canonical, flag):
     return binary
 
 
-def add_skulltula_drop_trigger(raw, filename, flag):
-    """Start the original token AI and record this private drop's creation."""
+def add_skulltula_pickup_trigger(raw, filename, flag):
+    """Set a flag on entry to the token's private pickup event."""
     import ainb
     from oot_rando.patching.ap_mailbox import ainb_to_binary
     from oot_rando.patching.repeatable_adapter import _flag_setter, stable_guid
@@ -337,18 +352,18 @@ def add_skulltula_drop_trigger(raw, filename, flag):
     document = script.as_dict()
     commands = document['Commands']
     nodes = document['Nodes']
-    if (document['Version'] != 0x408 or document['Category'] != 'AI'
-            or len(commands) != 1 or commands[0]['Name'] != 'Root'
-            or not 0 <= commands[0]['Root Node Index'] < len(nodes)):
-        raise ValueError('Graphe de récompense de Skulltula inattendu.')
+    if (document['Version'] != 0x408 or len(commands) != 1
+            or not 0 <= commands[0]['Root Node Index'] < len(nodes)
+            or sum(node['Name'] == 'OneShotPouchContentPushToPouchOwnInEvent' for node in nodes) != 1):
+        raise ValueError('Graphe de ramassage de Skulltula inattendu.')
     root = nodes[commands[0]['Root Node Index']]
     root_flags = root['Flags']
     root['Flags'] = [value for value in root_flags if value != 'Is Root Node']
-    setter = _flag_setter(len(nodes), flag, stable_guid(flag + '/skulltula/spawn'))
+    setter = _flag_setter(len(nodes), flag, stable_guid(flag + '/skulltula/pickup'))
     nodes.append(setter)
     index = len(nodes)
     nodes.append({
-        'Node Type': 'Element_Simultaneous', 'Node Index': index, 'Name': '',
+        'Node Type': 'Element_Sequential', 'Node Index': index, 'Name': '',
         'GUID': stable_guid(flag + '/skulltula/root'), 'Flags': ['Is Root Node'],
         'Queries': [], 'Attachments': [], 'Properties': {}, 'XLink Actions': [],
         'Parameters': {'Inputs': {}, 'Outputs': {}},
@@ -369,10 +384,9 @@ def prepare_skulltula_resources(tracking, map_paths, read_raw):
     from oot_rando.formats import byml_codec
     from oot_rando.formats.byml_writer import patch_strings
     from oot_rando.formats.inspect_resources import Byml, sarc
-    from oot_rando.game.item_forms import resolve_components
-    from oot_rando.patching.repeatable_adapter import EVENT_PACK
+    from oot_rando.game.item_forms import pack_path, resolve_components
+    from oot_rando.patching.repeatable_adapter import EVENT_MEMBER, EVENT_PACK
     from oot_rando.patching.soul_adapter import RSDB_FILES
-    from oot_rando.patching.source_textures import _merged
 
     checks = {}
     for ident, record in tracking['checks'].items():
@@ -425,32 +439,45 @@ def prepare_skulltula_resources(tracking, map_paths, read_raw):
         if actor not in originals:
             pack = sarc(read_raw(source))
             components = resolve_components(pack, actor, byml_codec)
-            info = _merged(pack, components['AIInfoRef'])
-            root_ref = re.fullmatch(r'Work/AI/Root/([A-Za-z0-9_.]+\.ain)', info['RootAIRef'])
-            if not root_ref:
-                raise ValueError(f'Référence au graphe de récompense inattendue pour {ident}.')
-            member = 'AI/' + root_ref[1] + 'b'
+            performer_ref = components.get('EventPerformerRef')
+            performer_path = pack_path(performer_ref) if performer_ref else None
+            performer = byml_codec.load(pack[performer_path])['root'] if performer_path in pack else {}
+            member = EVENT_MEMBER
+            if performer.get('UseEventUniqueAin'):
+                root_ref = re.fullmatch(r'Work/AI/Root/Event/([A-Za-z0-9_.]+\.ain)', performer['EventUniqueAin'])
+                if not root_ref:
+                    raise ValueError(f'Référence au ramassage de Skulltula inattendue pour {ident}.')
+                member = 'AI/' + root_ref[1] + 'b'
             if member in pack:
                 graph = pack[member]
             else:
                 if global_ai is None:
                     global_ai = sarc(read_raw(EVENT_PACK))
                 graph = global_ai[member]
-            originals[actor] = pack, info, graph
-        pack, info, graph = originals[actor]
+            pouch_path = pack_path(components['PouchContentRef'])
+            pouch = byml_codec.load(pack[pouch_path])
+            originals[actor] = pack, performer, pouch, graph
+        pack, performer, pouch, graph = originals[actor]
         clone = dict(pack)
         document = byml_codec.load(clone.pop(param))
-        filename = alias + '.root'
-        ai_info = f'AI/AIInfo/{alias}.engine__actor__AIInfo.bgyml'
+        filename = alias + '.event.root'
+        event_param = f'Component/EventPerformerParam/{alias}.engine__component__EventPerformerParam.bgyml'
+        pouch_param = f'Component/PouchContentParam/{alias}.game__component__PouchContentParam.bgyml'
         ai = f'AI/{filename}.ainb'
         actor_param = f'Actor/{alias}.engine__actor__ActorParam.bgyml'
-        clone[ai] = add_skulltula_drop_trigger(graph, filename, flags[ident])
-        clone[ai_info] = byml_codec.dump({'endian': '<', 'version': 7, 'root': {
-            **info, 'RootAIRef': f'Work/AI/Root/{filename}.ain',
+        clone[ai] = add_skulltula_pickup_trigger(graph, filename, flags[ident])
+        clone[event_param] = byml_codec.dump({'endian': '<', 'version': 7, 'root': {
+            '$parent': 'Work/Component/EventPerformerParam/PouchContent_PickUpItem.engine__component__EventPerformerParam.gyml',
+            **performer, 'AlwaysEventMember': True, 'UseEventUniqueAin': True,
+            'EventUniqueAin': f'Work/AI/Root/Event/{filename}.ain',
         }})
-        document['root'].setdefault('Components', {})['AIInfoRef'] = '?' + ai_info
+        clone[pouch_param] = byml_codec.dump({**pouch, 'root': {
+            **pouch['root'], 'PlayGetEventManyTimes': True, 'IsPlayGetEventPouchMax': True,
+        }})
+        document['root'].setdefault('Components', {}).update(
+            EventPerformerRef='?' + event_param, PouchContentRef='?' + pouch_param)
         clone[actor_param] = byml_codec.dump(document)
-        for member in (ai, ai_info, actor_param):
+        for member in (ai, event_param, pouch_param, actor_param):
             member_sizes[member] = (len(clone[member]) + 8191) & ~4095
         path = f'Pack/Actor/{alias}.pack.zs'
         resources[path] = byml_codec.build_sarc(clone)
@@ -480,6 +507,7 @@ def prepare_trigger_resources(manifest, tracking, read_raw, extra_flags=None):
     from oot_rando.game.item_forms import pack_path, resolve_components
     from oot_rando.game.tracking_metadata import GAMEDATA, add_saved_flags
     from oot_rando.patching.qol_patches import SCRUB_FLOW
+    from oot_rando.patching.repeatable_adapter import LARGE_GET_TYPE, is_minor_reward
     from oot_rando.patching.soul_adapter import murmur3
 
     checks = tracking['checks']
@@ -531,21 +559,25 @@ def prepare_trigger_resources(manifest, tracking, read_raw, extra_flags=None):
         if path not in manifest['files']:
             continue
         pack = sarc(read_raw(path))
-        flag = trigger_flag_name(ident)
-        if kind == 'placed':
-            collection, filename = 'Rando.Check.' + key, f'RandoOnce_{key}.event.root'
-            if (record.get('flag') != collection or record.get('event_filename') != filename
-                    or str(record['flag_hash']) != str(murmur3(collection))):
-                continue
-            components = resolve_components(pack, actor, byml_codec)
-            pouch = byml_codec.load(pack[pack_path(components['PouchContentRef'])])['root']
-            if not (pouch.get('PlayGetEventManyTimes') is True and pouch.get('IsPlayGetEventPouchMax') is True):
-                continue
-            event = f'AI/{filename}.ainb'
-            pack[event] = add_placed_pickup_trigger(pack[event], filename, collection, record['canonical'], flag)
-        else:
+        collection, filename = 'Rando.Check.' + key, f'RandoOnce_{key}.event.root'
+        if (record.get('flag') != collection or record.get('event_filename') != filename
+                or str(record['flag_hash']) != str(murmur3(collection))):
+            continue
+        components = resolve_components(pack, actor, byml_codec)
+        pouch_path = pack_path(components['PouchContentRef'])
+        pouch = byml_codec.load(pack[pouch_path])
+        canonical = record['canonical']
+        if kind == 'pickup' and is_minor_reward(canonical):
             root = f'AI/{actor}.root.ainb'
-            pack[root] = add_drop_trigger(pack[root], flag)
+            pack[root] = remove_drop_spawn_collection(pack[root], collection)
+            # Short drops skip the get event, so use the same get mode that
+            # OotrR already uses for the letter replacement.
+            pouch['root'].update(PlayGetEventManyTimes=True, GetType=byml_codec.U32(LARGE_GET_TYPE))
+        pouch['root']['IsPlayGetEventPouchMax'] = True
+        pack[pouch_path] = byml_codec.dump(pouch)
+        flag = trigger_flag_name(ident)
+        event = f'AI/{filename}.ainb'
+        pack[event] = add_private_pickup_trigger(pack[event], filename, collection, canonical, flag)
         flags[ident] = flag
         resources[path] = build_sarc(pack)
 
@@ -759,7 +791,7 @@ def main():
     parser.add_argument('seed', type=Path)
     parser.add_argument('output', type=Path)
     parser.add_argument('--skulltulas', action='store_true',
-                        help='Ajoute aussi les Skulltulas avec le suivi expérimental du lâcher.')
+                        help='Ajoute aussi le suivi expérimental du ramassage pour les Skulltulas.')
     args = parser.parse_args()
     try:
         count = prepare_seed(args.nup, args.seed, args.output, skulltulas=args.skulltulas)

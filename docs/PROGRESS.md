@@ -1,5 +1,17 @@
 # Suivi du déclenchement des checks — 28 novembre 2026
 
+Les nouvelles préparations enregistrent les récompenses des sources
+répétables et des Skulltulas au ramassage. Pour un petit consommable,
+le mod retire l’écriture de collecte du démarrage de l’objet et
+utilise la présentation de ramassage d’OotrR. Le graphe écrit
+l’indicateur de la carte avant la vérification de capacité, puis
+exécute le chemin de collecte d’origine. Le graphe de comportement
+du jeton de Skulltula reste en place et son événement de ramassage
+porte désormais l’indicateur propre au drop. Les tests synthétiques
+couvrent le rubis d’un arbre, les consommables posés au sol et
+deux Skulltulas qui donnent le même objet. Un essai en jeu avec le
+mod d’origine préparé à nouveau reste nécessaire.
+
 Pour l’objet placé à l’emplacement de la lettre du lac Hylia, la
 préparation pose désormais l’indicateur dans le graphe privé de
 ramassage avant la vérification de capacité. Le graphe de remise
