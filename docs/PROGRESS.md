@@ -1,5 +1,11 @@
 # Suivi du déclenchement des checks — 28 novembre 2026
 
+Le diagnostic de la seed préparée compte 569 signaux du mod et 248
+rejets de graphe de ramassage. La préparation accepte maintenant un
+graphe à plusieurs points d’entrée si une seule commande peut atteindre
+l’action de récupération. Un test conserve l’autre commande à
+l’identique et refuse un graphe où deux commandes mènent à cette action.
+
 Une variante inconnue de l’événement de ramassage laisse le check
 d’origine intact et la préparation continue pour les autres checks.
 Le diagnostic indique son identifiant et l’acteur de la récompense.

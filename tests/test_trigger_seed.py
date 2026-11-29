@@ -11,7 +11,7 @@ from unittest.mock import Mock, patch
 import zlib
 
 from map_oot_rando.trigger_seed import (
-    SEED_BACKUP, add_event_triggers, add_scrub_triggers, prepare_seed, prepare_seed_in_place,
+    SEED_BACKUP, add_event_triggers, add_scrub_triggers, add_world_pickup_trigger, prepare_seed, prepare_seed_in_place,
     prepare_fortress_key_pickups, prepare_world_pickup_resources, prepare_trigger_resources, trigger_flag_name,
 )
 
@@ -55,6 +55,31 @@ def pickup_capacity_graph(filename, collection, canonical, *, minor=False):
 @unittest.skipUnless(find_spec('oot_rando') and find_spec('evfl') and find_spec('ainb'),
                      'Pinned OotrR and binary format readers are required')
 class TriggerSeedTests(unittest.TestCase):
+    def test_pickup_instruments_only_the_command_that_can_grant_the_reward(self):
+        import ainb
+        from oot_rando.patching.ap_mailbox import ainb_to_binary
+
+        nodes = [ainb_node(0, 'Element_Sequential'), ainb_node(1, 'Element_Sequential', (2,)),
+                 ainb_node(2, 'UserDefined')]
+        nodes[0]['Flags'] = nodes[1]['Flags'] = ['Is Root Node']
+        nodes[2]['Name'] = 'OneShotPouchContentPushToPouchOwnInEvent'
+        commands = [{'Name': name, 'Root Node Index': index,
+                     'GUID': f'00000000-0000-0000-0000-{index + 20:012d}'}
+                    for index, name in enumerate(('Other', 'Pickup'))]
+        document = {
+            'Version': 0x408, 'Filename': 'Original.root', 'Category': 'AI', 'Blackboard ID': 0,
+            'Parent Blackboard ID': 0, 'Commands': commands, 'Nodes': nodes,
+            'Replacement Table': [], 'Modules': [], 'Has Section 0x6C': True,
+        }
+        raw = ainb_to_binary(document)
+        patched = ainb.AINB.from_binary(add_world_pickup_trigger(raw, 'Tracked.root', 'RandoMap.test')).as_dict()
+        self.assertEqual(patched['Commands'], [commands[0], {**commands[1], 'Root Node Index': 4}])
+        self.assertEqual(patched['Nodes'][0], nodes[0])
+        self.assertEqual(patched['Nodes'][4]['Plugs']['Child'],
+                         [{'Node Index': 3, 'Name': ''}, {'Node Index': 1, 'Name': ''}])
+        commands[0]['Root Node Index'] = 1
+        self.assertIsNone(add_world_pickup_trigger(ainb_to_binary(document), 'Tracked.root', 'RandoMap.test'))
+
     def test_native_shop_shelves_track_purchase_per_slot_without_changing_stock(self):
         import ainb
         from oot_rando.formats import byml_codec as codec

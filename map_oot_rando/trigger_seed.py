@@ -13,7 +13,7 @@ import shutil
 
 
 SEED_BACKUP = 'map-oot-rando-backup'
-PREPARATION_REVISION = 1
+PREPARATION_REVISION = 2
 DODONGO_HEART_TABLE_POTS = {
     'DodongoCavern#pots#10493525405478862270',
     'DodongoCavern#pots#2045413023280716382',
@@ -299,11 +299,28 @@ def add_world_pickup_trigger(raw, filename, flag):
     document = script.as_dict()
     commands = document['Commands']
     nodes = document['Nodes']
-    if (document['Version'] != 0x408 or len(commands) != 1
-            or not 0 <= commands[0]['Root Node Index'] < len(nodes)
-            or sum(node['Name'] == 'OneShotPouchContentPushToPouchOwnInEvent' for node in nodes) != 1):
+    pushes = [index for index, node in enumerate(nodes) if node['Name'] == 'OneShotPouchContentPushToPouchOwnInEvent']
+    if document['Version'] != 0x408 or len(pushes) != 1:
         return None
-    root = nodes[commands[0]['Root Node Index']]
+    push, = pushes
+
+    def reaches_pickup(index):
+        pending, seen = [index], set()
+        while pending:
+            current = pending.pop()
+            if current == push:
+                return True
+            if current in seen or not 0 <= current < len(nodes):
+                continue
+            seen.add(current)
+            pending.extend(plug['Node Index'] for plug in nodes[current].get('Plugs', {}).get('Child', ()))
+        return False
+
+    owners = [command for command in commands if reaches_pickup(command['Root Node Index'])]
+    if len(owners) != 1:
+        return None
+    owner, = owners
+    root = nodes[owner['Root Node Index']]
     root_flags = root['Flags']
     root['Flags'] = [value for value in root_flags if value != 'Is Root Node']
     setter = _flag_setter(len(nodes), flag, stable_guid(flag + '/skulltula/pickup'))
@@ -316,7 +333,7 @@ def add_world_pickup_trigger(raw, filename, flag):
         'Parameters': {'Inputs': {}, 'Outputs': {}},
         'Plugs': {'Child': [{'Node Index': child['Node Index'], 'Name': ''} for child in (setter, root)]},
     })
-    commands[0]['Root Node Index'] = index
+    owner['Root Node Index'] = index
     if filename is not None:
         document['Filename'] = filename
     patched = ainb.AINB.from_dict(document)
