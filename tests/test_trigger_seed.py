@@ -798,7 +798,60 @@ class TriggerSeedTests(unittest.TestCase):
                     with self.assertRaises(KeyboardInterrupt):
                         prepare_seed_in_place(nup_path, source)
                 self.assertTrue((backup / 'pending.json').is_file())
+
+                from map_oot_rando import trigger_seed
+
+                build = trigger_seed._prepare_files
+                obsolete = 'romfs/legacy-fixture.bin'
+
+                def old_build(*args, **kwargs):
+                    changed, count = build(*args, **kwargs)
+                    changed[obsolete] = b'legacy resource'
+                    old = json.loads(changed['manifest.json'])
+                    old['files'][obsolete.removeprefix('romfs/')] = {
+                        'size': len(changed[obsolete]), 'sha256': sha256(changed[obsolete]).hexdigest(),
+                    }
+                    changed['manifest.json'] = json.dumps(old).encode()
+                    return changed, count
+
+                with (patch.object(trigger_seed, 'PREPARATION_REVISION', 0),
+                      patch.object(trigger_seed, '_prepare_files', side_effect=old_build)):
+                    self.assertEqual(prepare_seed_in_place(nup_path, source), (4, True))
+                self.assertTrue((source / obsolete).exists())
+                old_tracking = (source / 'tracking.json').read_bytes()
+                old_journal = (backup / 'changes.json').read_bytes()
+                self.assertEqual(json.loads(old_tracking)['preparation_revision'], 0)
+
+                def validate_upgrade(directory):
+                    revision = json.loads((directory / 'tracking.json').read_bytes()).get('preparation_revision')
+                    if directory == source and revision == trigger_seed.PREPARATION_REVISION:
+                        raise KeyboardInterrupt
+                    return read_artifact(directory)
+
+                with patch(verifier, side_effect=validate_upgrade):
+                    with self.assertRaises(KeyboardInterrupt):
+                        prepare_seed_in_place(nup_path, source)
+                self.assertTrue((backup / 'upgrade' / 'pending.json').is_file())
+                self.assertFalse((source / obsolete).exists())
+                self.assertEqual((backup / 'changes.json').read_bytes(), old_journal)
+
+                # Recovery runs before a new preparation starts. A failure here
+                # leaves the previous version of the mod available on disk.
+                with patch.object(trigger_seed, '_prepare_files', side_effect=ValueError('new build failed')):
+                    with self.assertRaisesRegex(ValueError, 'new build failed'):
+                        prepare_seed_in_place(nup_path, source)
+                self.assertEqual((source / 'tracking.json').read_bytes(), old_tracking)
+                self.assertEqual((source / obsolete).read_bytes(), b'legacy resource')
+                self.assertFalse((backup / 'upgrade').exists())
+                saved_map = backup / 'originaux' / 'romfs' / first_map
+                saved_map.write_bytes(b'damaged original')
+                with self.assertRaisesRegex(ValueError, 'Modified or incomplete resource'):
+                    prepare_seed_in_place(nup_path, source)
+                self.assertEqual((source / 'tracking.json').read_bytes(), old_tracking)
+                self.assertEqual((source / obsolete).read_bytes(), b'legacy resource')
+                saved_map.write_bytes(original_map)
                 self.assertEqual(prepare_seed_in_place(nup_path, source), (4, True))
+                self.assertFalse((source / obsolete).exists())
             self.assertEqual(prepare_seed_in_place('unused.nup', source), (4, False))
             self.assertTrue((backup / 'changes.json').is_file())
             self.assertEqual((backup / 'originaux' / 'tracking.json').read_bytes(), payload)

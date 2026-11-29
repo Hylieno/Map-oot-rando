@@ -13,6 +13,7 @@ import shutil
 
 
 SEED_BACKUP = 'map-oot-rando-backup'
+PREPARATION_REVISION = 1
 DODONGO_HEART_TABLE_POTS = {
     'DodongoCavern#pots#10493525405478862270',
     'DodongoCavern#pots#2045413023280716382',
@@ -869,6 +870,7 @@ def _prepare_files(nup_path, source, manifest, tracking, skulltulas):
     tracking['trigger_flags'] = flags
     tracking['pickup_triggers'] = True
     tracking['reward_triggers'] = True
+    tracking['preparation_revision'] = PREPARATION_REVISION
     payload = json.dumps(tracking, ensure_ascii=False, indent=2).encode('utf-8')
     manifest['tracking']['sha256'] = sha256(payload).hexdigest()
     for resource, binary in encoded.items():
@@ -945,15 +947,100 @@ def _rollback_seed(source, backup, temporary):
             restored = temporary / 'restore'
             shutil.copy2(original, restored)
             restored.replace(path)
-        elif current == digest:
+        elif current is not None and current == digest:
             path.unlink()
         elif current is not None:
             raise ValueError(f'Fichier modifié depuis la préparation : {relative}')
     shutil.rmtree(backup)
 
 
+def _rebuild_prepared_seed(nup_path, source, backup, temporary, manifest):
+    """Build a fresh preparation from the verified originals in the original backup."""
+    from oot_rando.randomizer.artifact import read_artifact
+
+    journal_path = _seed_file(backup, 'changes.json')
+    installed = json.loads(journal_path.read_bytes())
+    original = temporary / 'original'
+    old_manifest = json.loads(_seed_file(backup, 'originaux/manifest.json').read_bytes())
+    if old_manifest['seed_id'] != manifest['seed_id']:
+        raise ValueError('La sauvegarde du mod correspond à une autre seed.')
+    base = {'manifest.json', 'tracking.json'} | {f'romfs/{name}' for name in old_manifest['files']}
+    active = {'manifest.json', 'tracking.json'} | {f'romfs/{name}' for name in manifest['files']}
+    if {'manifest.json', 'tracking.json'} - installed.keys() or installed.keys() - active or active - (base | installed.keys()):
+        raise ValueError('Le journal de préparation est incomplet.')
+    for relative, (had_original, digest) in installed.items():
+        path = _seed_file(source, relative)
+        if had_original != (relative in base) or sha256(path.read_bytes()).hexdigest() != digest:
+            raise ValueError(f'Le dossier du mod a changé depuis la préparation : {relative}')
+    for relative in sorted(base | {'checks.json'}):
+        path = (_seed_file(backup, f'originaux/{relative}') if relative in installed
+                else _seed_file(source, relative))
+        staged = _seed_file(original, relative)
+        staged.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            os.link(path, staged)
+        except OSError:
+            shutil.copyfile(path, staged)
+    base_manifest, base_tracking = _seed_metadata(original)
+    changed, count = _prepare_files(nup_path, original, base_manifest, base_tracking, skulltulas=True)
+    new_journal = {relative: (relative in base, sha256(binary).hexdigest()) for relative, binary in changed.items()}
+    updates = {relative: (original / relative).read_bytes() if relative in base else None
+               for relative in sorted(installed.keys() - changed.keys())}
+    updates.update(changed)
+
+    staging = temporary / 'upgrade'
+    previous = {}
+    new_files = temporary / 'nouveaux'
+    for relative, binary in updates.items():
+        path = _seed_file(source, relative)
+        if path.exists() != (relative in active):
+            raise ValueError(f'Le dossier du mod a changé ou un fichier existe déjà : {relative}')
+        if relative in active:
+            old = _seed_file(staging, f'originaux/{relative}')
+            old.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(path, old)
+        if binary is not None:
+            staged = _seed_file(new_files, relative)
+            staged.parent.mkdir(parents=True, exist_ok=True)
+            staged.write_bytes(binary)
+        previous[relative] = (relative in active, sha256(binary).hexdigest() if binary is not None else None)
+    (staging / 'pending.json').write_text(json.dumps(previous), encoding='utf-8')
+    updated_journal = json.dumps(new_journal).encode('utf-8')
+    (staging / 'changes.json').write_bytes(updated_journal)
+    upgrade = _seed_file(backup, 'upgrade')
+    staging.rename(upgrade)
+
+    try:
+        for relative in sorted((changed.keys() & base) - installed.keys()):
+            saved = _seed_file(backup, f'originaux/{relative}')
+            saved.parent.mkdir(parents=True, exist_ok=True)
+            candidate = temporary / 'extra-original'
+            shutil.copy2(original / relative, candidate)
+            if saved.exists():
+                if saved.read_bytes() != candidate.read_bytes():
+                    raise ValueError(f'La sauvegarde du mod a changé : {relative}')
+            else:
+                candidate.replace(saved)
+        for relative, binary in updates.items():
+            path = _seed_file(source, relative)
+            if binary is None:
+                path.unlink()
+            else:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                (new_files / relative).replace(path)
+        read_artifact(source)
+        committed = temporary / 'changes'
+        committed.write_bytes(updated_journal)
+        committed.replace(journal_path)
+    except (OSError, ValueError, KeyError):
+        _rollback_seed(source, upgrade, temporary)
+        raise
+    shutil.rmtree(upgrade)
+    return count, True
+
+
 def prepare_seed_in_place(nup_path, source):
-    """Prepare the selected mod once. Recover interrupted updates on retry."""
+    """Prepare the selected mod. Recover interrupted writes and update old preparations."""
     from oot_rando.randomizer.artifact import read_artifact
 
     source = Path(source).resolve()
@@ -962,8 +1049,17 @@ def prepare_seed_in_place(nup_path, source):
         backup = _seed_file(source, SEED_BACKUP)
         if (backup / 'pending.json').exists():
             _rollback_seed(source, backup, temporary)
+        upgrade = _seed_file(backup, 'upgrade')
+        if upgrade.exists():
+            if (upgrade / 'changes.json').read_bytes() == (backup / 'changes.json').read_bytes():
+                shutil.rmtree(upgrade)
+            else:
+                _rollback_seed(source, upgrade, temporary)
         manifest, tracking = _seed_metadata(source)
         if tracking.get('trigger_flags'):
+            revision = tracking.get('preparation_revision') or 0
+            if type(revision) is int and revision < PREPARATION_REVISION and (backup / 'changes.json').is_file():
+                return _rebuild_prepared_seed(nup_path, source, backup, temporary, manifest)
             return len(tracking['trigger_flags']), False
         if backup.exists():
             raise ValueError(f'Un dossier de sauvegarde existe déjà : {backup}')

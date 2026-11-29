@@ -439,7 +439,7 @@ class MapApplication:
                     raise ValueError('Sélectionne le fichier checks.json du mod à préparer.')
                 self.import_events.put(('progress', 'Préparation du mod sur place…'))
                 preparation = prepare_seed_in_place(nup, folder)
-            elif (folder / SEED_BACKUP / 'pending.json').is_file():
+            elif any((folder / SEED_BACKUP / name).exists() for name in ('pending.json', 'upgrade')):
                 raise ValueError('Une préparation a été interrompue. Relance l’import avec le suivi '
                                  'des déclenchements coché pour reprendre.')
             document = import_seed(nup, checks, lambda msg: self.import_events.put(('progress', msg)))

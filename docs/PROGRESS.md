@@ -1,5 +1,12 @@
 # Suivi du déclenchement des checks — 28 novembre 2026
 
+L’import avec préparation peut reconstruire un ancien mod suivi à partir
+de sa sauvegarde des originaux. Le test vérifie la conservation du mod
+précédent après interruption, le refus d’un original modifié et la suppression
+des ressources ajoutées par l’ancienne préparation. L’opération conserve les
+fichiers de sauvegarde du jeu. Le redémarrage et une nouvelle partie
+restent nécessaires pour utiliser le schéma d’indicateurs mis à jour.
+
 Le diagnostic exporté après l’import inclut `collection_tracking`.
 Il indique le signal de chaque check et les entrées sans signal fiable,
 avec les mêmes règles que le suivi de sauvegarde. Le catalogue original
