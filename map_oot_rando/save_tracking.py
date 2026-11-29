@@ -222,7 +222,8 @@ class SaveConnection:
                                       and key == murmur3(trigger_flag_name(ident))}
         self.session.break_flags = {ident: key for ident, key in source_break_flags(self.session.metadata).items()
                                     if ident not in self.session.trigger_flags}
-        self.session.event_flags = event_trigger_flags(self.session.metadata, self.session.manifest)
+        self.session.event_flags = {ident: key for ident, key in event_trigger_flags(
+            self.session.metadata, self.session.manifest).items() if ident not in self.session.trigger_flags}
         self.session.action_checks = (self.session.break_flags.keys() | self.session.event_flags.keys()
                                       | chest_opening_checks(self.session.metadata, self.session.manifest))
         self.ids = tuple(store.states)

@@ -20,7 +20,7 @@ def trigger_flag_name(ident):
     return f'RandoMap.Trigger.{digest}'
 
 
-def add_event_triggers(raw, hooks, success=None):
+def add_event_triggers(raw, hooks):
     """Insert a setter before each verified reward, returning the flags added."""
     from evfl.event import ActionEvent, SubFlowEvent
     from evfl.util import make_index
@@ -32,7 +32,6 @@ def add_event_triggers(raw, hooks, success=None):
     editor = _Chart(raw)
     chart, events = editor.chart, editor.events
     added = {}
-    anchors, prizes = success_prize_sites(events, success) if success is not None else ((), ())
 
     def insert(before, flags):
         links = links_to(chart, before)
@@ -83,67 +82,42 @@ def add_event_triggers(raw, hooks, success=None):
             added[event_name] = flag
     if not added:
         return raw, set()
-    flags = sorted({added[event] for event in prizes if event in added})
-    if flags:
-        for anchor in anchors:
-            insert(anchor, flags)
     result, _ = editor.write()
     return result, set(added.values())
 
 
-def success_prize_sites(events, report):
-    """Find the verified start of a series of prizes granted for one win."""
-    from evfl.event import ActionEvent, SubFlowEvent, SwitchEvent
-    from oot_rando.patching.minigame_rewards import (
-        ARCHERY_DOUBLE_ENTRY, ARCHERY_FLOW, ARCHERY_HEART_ENTRY, BOWLING_FLOW,
-        SKULL_KID_FLOW, SKULL_KID_LAST_GRADE,
-    )
+def move_chest_receipts_after_reward(raw, records):
+    """Keep OotrR's per-chest flag and write it after its reward event returns."""
+    from evfl.event import ActionEvent, SubFlowEvent
+    from evfl.util import make_index
+    from oot_rando.formats.evfl_tools import event_params_of, links_to
+    from oot_rando.patching.story_fixes import _Chart
 
-    def step(name, kind):
-        event = events.get(name)
-        return event if event is not None and isinstance(event.data, kind) else None
-
-    def follows(start, target):
-        # OotrR can insert saved flags and other reward actions along this edge.
-        following = start.data.nxt.v
-        visited = {start}
-        while following is not None and following not in visited:
-            if following is target:
-                return True
-            if not following.name.startswith('Rando') or not hasattr(following.data, 'nxt'):
-                break
-            visited.add(following)
-            following = following.data.nxt.v
-        return False
-
-    if report.get('flow') == BOWLING_FLOW and report.get('chain') == ['Event309', 'Event76', 'Event143']:
-        bundle = step('Event309', SubFlowEvent)
-        choice = step('Event76', SwitchEvent)
-        bags = [step(name, SubFlowEvent) for name in ('Event304', 'Event306')]
-        heart = step('Event143', SubFlowEvent)
-        if (bundle and choice and follows(bundle, choice)
-                and heart and all(bag and follows(bag, heart) for bag in bags)
-                and {link.v for link in choice.data.cases.values()} == set(bags)):
-            return (bundle,), ('Event304', 'Event306', 'Event143')
-    if (report.get('flow') == SKULL_KID_FLOW and report.get('chain') == ['Event22', 'Event23', 'Event64']
-            and report.get('grade') == SKULL_KID_LAST_GRADE):
-        blue = step('Event22', SubFlowEvent)
-        red = step('Event23', SubFlowEvent)
-        after_blue = step('Event204', ActionEvent)
-        after_red = step('Event202', ActionEvent)
-        check = step('Event64', SwitchEvent)
-        if (blue and red and after_blue and after_red and check and follows(blue, after_blue)
-                and follows(after_blue, red) and follows(red, after_red) and follows(after_red, check)
-                and 1 in check.data.cases and check.data.cases[1].v is events.get('Event24')
-                and check.data.cases[1].v is not None):
-            return (blue,), ('Event24',)
-    if report.get('flow') == ARCHERY_FLOW and report.get('chain') == ['Event117', 'Event110']:
-        heart, other, double = (step(name, SubFlowEvent) for name in ('Event117', 'Event119', 'Event110'))
-        if (heart and other and double and heart.data.entry_point_name == ARCHERY_HEART_ENTRY
-                and double.data.entry_point_name == ARCHERY_DOUBLE_ENTRY
-                and follows(heart, double) and follows(other, double)):
-            return (heart, other), ('Event319', 'Event320', 'Event322')
-    return (), ()
+    editor = _Chart(raw)
+    entries = {entry.name: entry for entry in editor.chart.entry_points}
+    changed = set()
+    for record in records:
+        name = record['event']
+        entry = entries.get(name)
+        mark = editor.events.get(name)
+        run = editor.events.get(name + '_Run')
+        if (entry is None or mark is None or run is None or entry.main_event.v is not mark
+                or not isinstance(mark.data, ActionEvent) or not isinstance(run.data, SubFlowEvent)
+                or str(mark.data.actor.v.identifier) != 'GameDataActor'
+                or mark.data.actor_action.v.v != 'EventTriggerSetGameDataBool'
+                or event_params_of(mark) != {'GameDataName': record['flag'], 'Index': -1, 'Value': True}
+                or mark.data.nxt.v is not run or run.data.nxt.v is not None
+                or run.data.res_flowchart_name or run.data.entry_point_name != record['entry']
+                or links_to(editor.chart, mark) != [(entry, 'entry', None)]
+                or links_to(editor.chart, run) != [(mark, 'nxt', None)]):
+            continue
+        entry.main_event = make_index(run)
+        run.data.nxt = make_index(mark)
+        mark.data.nxt = make_index(None)
+        changed.add(record['id'])
+    if not changed:
+        return raw, changed
+    return editor.write()[0], changed
 
 
 def commerce_diagnostic(nup_path, seed_folder):
@@ -379,25 +353,28 @@ def add_skulltula_pickup_trigger(raw, filename, flag):
     return binary
 
 
-def prepare_skulltula_resources(tracking, map_paths, read_raw):
-    """Clone each Skulltula's actual reward and retarget only its own placements."""
+def prepare_world_pickup_resources(tracking, map_paths, read_raw, *, skulltulas=True):
+    """Clone each verified world pickup, keeping its placement and native reward."""
     from oot_rando.formats import byml_codec
     from oot_rando.formats.byml_writer import patch_strings
     from oot_rando.formats.inspect_resources import Byml, sarc
-    from oot_rando.game.item_forms import pack_path, resolve_components
-    from oot_rando.patching.repeatable_adapter import EVENT_MEMBER, EVENT_PACK
+    from oot_rando.game.item_forms import WORLD_CANONICAL, canonical_of, is_derived, pack_path, resolve_components
+    from oot_rando.patching.repeatable_adapter import EVENT_MEMBER, EVENT_PACK, LARGE_GET_TYPE, is_minor_reward
     from oot_rando.patching.soul_adapter import RSDB_FILES
 
     checks = {}
     for ident, record in tracking['checks'].items():
-        match = re.fullmatch(r'([A-Za-z0-9_]+)#gs#([0-9]+)', ident)
-        if match and record.get('collection') == {'type': 'bool64', 'hash': match[2]}:
+        match = re.fullmatch(r'([A-Za-z0-9_]+)#(gs|free|heart)#([0-9]+)', ident)
+        if (match and (match[2] != 'gs' or skulltulas) and record.get('actor')
+                and record.get('collection') == {'type': 'bool64', 'hash': match[3]}):
             checks[ident] = record
     resources, templates, flags, member_sizes = {}, {}, {}, {}
     if not checks:
         return resources, templates, flags, member_sizes
     folders = {ident.partition('#')[0] for ident in checks}
     aliases = {}
+    rejected = set()
+    map_edits = {}
     for path in sorted(set(map_paths)):
         _, folder, _ = path.split('/', 2)
         if folder not in folders:
@@ -405,32 +382,39 @@ def prepare_skulltula_resources(tracking, map_paths, read_raw):
         raw = read_raw(path)
         edits = []
         for index, placement in enumerate(Byml(raw).root.get('Actors', ())):
-            ident = f'{folder}#gs#{placement.get("Hash")}'
-            if ident not in checks or placement.get('Gyaml') != 'Enemy_Skulltula_Gold':
+            key = placement.get('Hash')
+            gyaml = placement.get('Gyaml')
+            is_skulltula = gyaml == 'Enemy_Skulltula_Gold'
+            kinds = ('gs',) if is_skulltula else ('free', 'heart')
+            matching = [f'{folder}#{kind}#{key}' for kind in kinds if f'{folder}#{kind}#{key}' in checks]
+            if len(matching) != 1:
+                rejected.update(matching)
                 continue
+            ident, = matching
             actor = checks[ident]['actor']
-            original = (placement.get('Dynamic') or {}).get('Drop__DropActor')
-            if (original if original is not None else 'Obj_Token_Gold') != actor:
-                raise ValueError(f'Récompense de Skulltula inattendue pour {ident} dans {path}.')
+            field = ('Dynamic', 'Drop__DropActor') if is_skulltula else ('Gyaml',)
+            original = (placement.get('Dynamic') or {}).get(field[-1]) if is_skulltula else gyaml
+            if (original if original is not None or not is_skulltula else 'Obj_Token_Gold') != actor:
+                rejected.add(ident)
+                continue
             flag = flags[ident] = trigger_flag_name(ident)
             # The game limits actor names to 25 characters.
-            alias = 'Obj_MapG_' + flag.rsplit('.', 1)[1][:16]
+            alias = ('Obj_MapG_' if is_skulltula else 'Obj_MapP_') + flag.rsplit('.', 1)[1][:16]
             if alias in aliases and aliases[alias][0] != ident:
-                raise ValueError(f'Identifiant de récompense de Skulltula ambigu : {alias}')
+                raise ValueError(f'Identifiant de ramassage ambigu : {alias}')
             aliases[alias] = (ident, actor)
-            edits.append({'path': ('Actors', index, 'Dynamic', 'Drop__DropActor'),
-                          'before': original, 'after': alias})
+            edits.append((ident, {'path': ('Actors', index, *field), 'before': original, 'after': alias}))
         if edits:
-            resources[path] = patch_strings(raw, edits)
+            map_edits[path] = (raw, edits)
 
-    missing = sorted(checks.keys() - flags.keys())
-    if missing:
-        raise ValueError('Placements de Skulltula introuvables : ' + ', '.join(missing))
-
+    aliases = {alias: pair for alias, pair in aliases.items() if pair[0] not in rejected}
+    if not aliases:
+        return {}, {}, {}, {}
     tables = {path: byml_codec.load(read_raw(path)) for path in RSDB_FILES.values()}
     rows = {path: {row['__RowId']: row for row in document['root']} for path, document in tables.items()}
     originals = {}
     global_ai = None
+    applied = set()
     for alias, (ident, actor) in aliases.items():
         if not re.fullmatch(r'[A-Za-z0-9_]+', actor):
             raise ValueError(f'Nom de récompense de Skulltula invalide pour {ident}.')
@@ -454,9 +438,14 @@ def prepare_skulltula_resources(tracking, map_paths, read_raw):
                 if global_ai is None:
                     global_ai = sarc(read_raw(EVENT_PACK))
                 graph = global_ai[member]
-            pouch_path = pack_path(components['PouchContentRef'])
+            pouch_ref = components.get('PouchContentRef')
+            pouch_path = pack_path(pouch_ref) if pouch_ref else None
+            if pouch_path not in pack:
+                continue
             pouch = byml_codec.load(pack[pouch_path])
             originals[actor] = pack, performer, pouch, graph
+        if any(actor not in rows[table] for table in (RSDB_FILES['ActorInfo'], RSDB_FILES['GameActorInfo'])):
+            continue
         pack, performer, pouch, graph = originals[actor]
         clone = dict(pack)
         document = byml_codec.load(clone.pop(param))
@@ -471,9 +460,13 @@ def prepare_skulltula_resources(tracking, map_paths, read_raw):
             **performer, 'AlwaysEventMember': True, 'UseEventUniqueAin': True,
             'EventUniqueAin': f'Work/AI/Root/Event/{filename}.ain',
         }})
-        clone[pouch_param] = byml_codec.dump({**pouch, 'root': {
+        pouch_fields = {
             **pouch['root'], 'PlayGetEventManyTimes': True, 'IsPlayGetEventPouchMax': True,
-        }})
+        }
+        canonical = canonical_of(actor) if is_derived(actor) else WORLD_CANONICAL.get(actor, actor)
+        if ident.split('#')[1] != 'gs' and is_minor_reward(canonical):
+            pouch_fields['GetType'] = byml_codec.U32(LARGE_GET_TYPE)
+        clone[pouch_param] = byml_codec.dump({**pouch, 'root': pouch_fields})
         document['root'].setdefault('Components', {}).update(
             EventPerformerRef='?' + event_param, PouchContentRef='?' + pouch_param)
         clone[actor_param] = byml_codec.dump(document)
@@ -482,21 +475,26 @@ def prepare_skulltula_resources(tracking, map_paths, read_raw):
         path = f'Pack/Actor/{alias}.pack.zs'
         resources[path] = byml_codec.build_sarc(clone)
         templates[path] = source
+        applied.add(ident)
         for table in tables:
             row = rows[table].get(actor)
             if row is None:
                 # Native actors need no PouchActorInfo alias when they have no such row.
-                if table == RSDB_FILES['PouchActorInfo']:
-                    continue
-                raise ValueError(f'Entrée de récompense absente dans {table} pour {ident}.')
+                continue
             if alias in rows[table]:
                 raise ValueError(f'Entrée de récompense déjà présente pour {alias}.')
             tables[table]['root'].append({**row, '__RowId': alias})
 
+    if not applied:
+        return {}, {}, {}, {}
+    for path, (raw, candidates) in map_edits.items():
+        edits = [edit for ident, edit in candidates if ident in applied]
+        if edits:
+            resources[path] = patch_strings(raw, edits)
     for path, document in tables.items():
         document['root'].sort(key=lambda row: row['__RowId'])
         resources[path] = byml_codec.dump(document)
-    return resources, templates, flags, member_sizes
+    return resources, templates, {ident: flags[ident] for ident in applied}, member_sizes
 
 
 def prepare_trigger_resources(manifest, tracking, read_raw, extra_flags=None):
@@ -517,10 +515,6 @@ def prepare_trigger_resources(manifest, tracking, read_raw, extra_flags=None):
     flags = dict(extra_flags or {})
     event_candidates = {}
     resources = {}
-    story = (manifest.get('skips') or {}).get('story_fixes', {})
-    success_flows = {report['flow']: report
-                     for key in ('bowling_all_prizes', 'memory_game_all_rewards', 'archery_all_prizes')
-                     if (report := story.get(key)) and report.get('flow')}
     for resource, markers in tracking.get('event_markers', {}).items():
         if resource not in manifest['files']:
             continue
@@ -532,10 +526,26 @@ def prepare_trigger_resources(manifest, tracking, read_raw, extra_flags=None):
                 event_candidates[trigger] = ident
                 events[resource].append((marker, trigger))
     for resource, hooks in events.items():
-        patched, added = add_event_triggers(read_raw(resource), hooks, success_flows.get(resource))
+        patched, added = add_event_triggers(read_raw(resource), hooks)
         if added:
             resources[resource] = patched
             flags.update((event_candidates[flag], flag) for flag in added)
+
+    chests = defaultdict(list)
+    for record in ((manifest.get('skips') or {}).get('chest_flags') or {}).get('records', ()):
+        path = record['flow']
+        collection = (checks.get(record['id']) or {}).get('collection')
+        if path in manifest['files'] and collection == {'type': 'bool', 'hash': str(murmur3(record['flag']))}:
+            chests[path].append(record)
+    pickup_chests = set()
+    for resource, records in chests.items():
+        current = resources[resource] if resource in resources else read_raw(resource)
+        patched, changed = move_chest_receipts_after_reward(current, records)
+        if changed:
+            pickup_chests.update(changed)
+            resources[resource] = patched
+    if pickup_chests:
+        tracking['pickup_chests'] = sorted(pickup_chests)
 
     extra_saved_flags = set()
     if SCRUB_FLOW in manifest['files']:
@@ -581,9 +591,10 @@ def prepare_trigger_resources(manifest, tracking, read_raw, extra_flags=None):
         flags[ident] = flag
         resources[path] = build_sarc(pack)
 
-    if not flags:
+    if not flags and not pickup_chests:
         raise ValueError('Aucun déclencheur compatible dans cette seed.')
-    resources[GAMEDATA] = add_saved_flags(read_raw(GAMEDATA), dict.fromkeys(set(flags.values()) | extra_saved_flags, False))
+    if flags:
+        resources[GAMEDATA] = add_saved_flags(read_raw(GAMEDATA), dict.fromkeys(set(flags.values()) | extra_saved_flags, False))
     return resources, {ident: murmur3(flag) for ident, flag in flags.items()}
 
 
@@ -606,16 +617,15 @@ def _prepare_files(nup_path, source, manifest, tracking, skulltulas):
 
     if not manifest.get('tracking') or GAMEDATA not in manifest['files']:
         raise ValueError('La préparation nécessite un mod OotrR complet avec données de suivi.')
-    if tracking.get('trigger_flags'):
+    if tracking.get('trigger_flags') or tracking.get('pickup_chests'):
         raise ValueError('Cette seed contient déjà des indicateurs de déclenchement.')
     nup = Nup(nup_path)
     files = manifest['files']
     with nup.stream:
         compression = dictionaries(nup)
-        members = {}
+        members = effective_members(nup)
         if skulltulas:
             check_supported_game(nup)
-            members = effective_members(nup)
 
         def original(path):
             if path in files:
@@ -625,17 +635,16 @@ def _prepare_files(nup_path, source, manifest, tracking, skulltulas):
         def read_raw(path):
             return decompress(original(path), compression)
 
-        resources, templates, extra_flags, new_sizes = {}, {}, {}, {}
-        if skulltulas:
-            map_paths = [path for path in members.keys() | files.keys()
-                         if path.startswith('Banc/') and path.endswith('.bcett.byml.zs')]
-            resources, templates, extra_flags, new_sizes = prepare_skulltula_resources(tracking, map_paths, read_raw)
+        map_paths = [path for path in members.keys() | files.keys()
+                     if path.startswith('Banc/') and path.endswith('.bcett.byml.zs')]
+        resources, templates, extra_flags, new_sizes = prepare_world_pickup_resources(
+            tracking, map_paths, read_raw, skulltulas=skulltulas)
         other, flags = prepare_trigger_resources(manifest, tracking, read_raw, extra_flags)
         resources.update(other)
         encoded = {path: recompress(resources[path], original(template), compression)
                    for path, template in templates.items()}
         existing = {path: raw for path, raw in resources.items() if path not in templates}
-        if RESTBL in files or skulltulas:
+        if RESTBL in files or templates or skulltulas:
             rest = read_raw(RESTBL)
             for path, template in templates.items():
                 new_sizes[path] = max((len(resources[path]) + 8191) & ~4095, allocation(rest, template) or 0)
@@ -661,7 +670,7 @@ def _prepare_files(nup_path, source, manifest, tracking, skulltulas):
     changed['tracking.json'] = payload
     # Publish the manifest last, after the resources it describes.
     changed['manifest.json'] = json.dumps(manifest, ensure_ascii=False, indent=2).encode('utf-8')
-    return changed, len(flags)
+    return changed, len(flags) + len(tracking.get('pickup_chests', ()))
 
 
 def prepare_seed(nup_path, source, output, skulltulas=False):
@@ -747,8 +756,9 @@ def prepare_seed_in_place(nup_path, source):
         if (backup / 'pending.json').exists():
             _rollback_seed(source, backup, temporary)
         manifest, tracking = _seed_metadata(source)
-        if tracking.get('trigger_flags'):
-            return len(tracking['trigger_flags']), False
+        count = len(tracking.get('trigger_flags', {})) + len(tracking.get('pickup_chests', ()))
+        if count:
+            return count, False
         if backup.exists():
             raise ValueError(f'Un dossier de sauvegarde existe déjà : {backup}')
         known_files = {'manifest.json', 'tracking.json'} | {f'romfs/{name}' for name in manifest['files']}

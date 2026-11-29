@@ -12,7 +12,7 @@ import zlib
 
 from map_oot_rando.trigger_seed import (
     SEED_BACKUP, add_event_triggers, add_scrub_triggers, prepare_seed, prepare_seed_in_place,
-    prepare_skulltula_resources, prepare_trigger_resources, trigger_flag_name,
+    move_chest_receipts_after_reward, prepare_world_pickup_resources, prepare_trigger_resources, trigger_flag_name,
 )
 
 
@@ -55,6 +55,42 @@ def pickup_capacity_graph(filename, collection, canonical, *, minor=False):
 @unittest.skipUnless(find_spec('oot_rando') and find_spec('evfl') and find_spec('ainb'),
                      'Pinned OotrR and binary format readers are required')
 class TriggerSeedTests(unittest.TestCase):
+    def test_chest_collection_is_written_when_reward_flow_returns(self):
+        from evfl.entry_point import EntryPoint
+        from evfl.event import Event, SubFlowEvent
+        from evfl.evfl import EventFlow
+        from evfl.flowchart import Flowchart
+        from evfl.util import make_index
+        from oot_rando.formats.evfl_tools import parse_flow
+        from oot_rando.patching.chest_flags import add_entries
+
+        flow = EventFlow()
+        flow.name = 'Dm_SY_TreasureboxSmall'
+        flow.flowchart = chart = Flowchart()
+        chart.name = flow.name
+        award = Event()
+        award.name, award.data = 'Award', SubFlowEvent()
+        award.data.res_flowchart_name, award.data.entry_point_name = 'GetPouchContent', 'GetPouchContentByActorName'
+        chart.events.append(award)
+        base = EntryPoint('Success')
+        base.main_event = make_index(award)
+        chart.entry_points.append(base)
+        stream = BytesIO()
+        flow.write(stream)
+        record = {'id': 'KokiriForest#123', 'event': 'RandoChest_123', 'entry': 'Success',
+                  'flag': 'Fixture.Chest.123'}
+        raw = add_entries(stream.getvalue(), [record])
+
+        patched, ids = move_chest_receipts_after_reward(raw, [record])
+        self.assertEqual(ids, {record['id']})
+        chart = parse_flow(patched).flowchart
+        entry = next(entry for entry in chart.entry_points if entry.name == record['event'])
+        run = entry.main_event.v
+        self.assertEqual(run.data.entry_point_name, record['entry'])
+        self.assertEqual(run.data.nxt.v.data.params.data['GameDataName'], record['flag'])
+        self.assertIsNone(run.data.nxt.v.data.nxt.v)
+        self.assertEqual(move_chest_receipts_after_reward(raw, [{**record, 'flag': 'Different'}]), (raw, set()))
+
     def test_placed_consumable_records_contact_before_capacity_check(self):
         import ainb
         from oot_rando.formats import byml_codec as codec
@@ -180,7 +216,7 @@ class TriggerSeedTests(unittest.TestCase):
         invalid, _ = editor.write()
         self.assertEqual(add_scrub_triggers(invalid, checks), (invalid, {}, set()))
 
-    def test_bowling_win_marks_both_checks_before_the_first_prize(self):
+    def test_bowling_marks_each_check_only_when_its_reward_is_reached(self):
         from evfl.container import Container
         from evfl.entry_point import EntryPoint
         from evfl.event import Event, SubFlowEvent
@@ -189,7 +225,6 @@ class TriggerSeedTests(unittest.TestCase):
         from evfl.util import make_index
         from oot_rando.formats.evfl_tools import parse_flow
         from oot_rando.patching.event_patch import add_collection_markers
-        from oot_rando.patching.minigame_rewards import BOWLING_FLOW
         from oot_rando.patching.story_fixes import _Chart
 
         flow = EventFlow()
@@ -224,19 +259,18 @@ class TriggerSeedTests(unittest.TestCase):
         native = {'Event304': 'BagCollected', 'Event306': 'BagCollected', 'Event143': 'HeartCollected'}
         raw, hooks = add_collection_markers(raw, native)
         requested = [(hook, hook['flag'] + 'Trigger') for hook in hooks]
-        report = {'flow': BOWLING_FLOW, 'chain': ['Event309', 'Event76', 'Event143']}
-        patched, added = add_event_triggers(raw, requested, report)
+        patched, added = add_event_triggers(raw, requested)
         self.assertEqual(added, {'BagCollectedTrigger', 'HeartCollectedTrigger'})
         chart = parse_flow(patched).flowchart
         entries = {entry.name: entry.main_event.v for entry in chart.entry_points}
         self.assertEqual(entries['Lose'].name, 'Loss')
-        event = entries['Win']
-        self.assertEqual(event.data.params.data['GameDataName'], 'BagCollectedTrigger')
-        event = event.data.nxt.v
-        self.assertEqual(event.data.params.data['GameDataName'], 'HeartCollectedTrigger')
-        self.assertEqual(event.data.nxt.v.name, 'Event309')
+        self.assertEqual(entries['Win'].name, 'Event309')
         by_name = {event.name: event for event in chart.events}
-        self.assertEqual(by_name['Event304'].data.nxt.v.data.params.data['GameDataName'], 'BagCollected')
+        bag = by_name['Event76'].data.cases[0].v
+        self.assertEqual(bag.data.params.data['GameDataName'], 'BagCollectedTrigger')
+        after_bag = by_name['Event304'].data.nxt.v
+        self.assertEqual(after_bag.data.params.data['GameDataName'], 'BagCollected')
+        self.assertEqual(after_bag.data.nxt.v.data.params.data['GameDataName'], 'HeartCollectedTrigger')
 
     def test_fairy_reward_keeps_ootrr_song_display_and_collection(self):
         from evfl.container import Container
@@ -503,7 +537,10 @@ class TriggerSeedTests(unittest.TestCase):
                                for ident, actor, item in ((first, reward, trap),
                                                           (second, reward, trap),
                                                           (token, native, 'Gold Skulltula Token'))},
-                    'known_bool64': ['71', '72', '73']}
+                    'known_bool64': ['71', '72', '73', '75']}
+        ground = 'KokiriForest#free#75'
+        tracking['checks'][ground] = {'collection': {'type': 'bool64', 'hash': '75'},
+                                       'reward': trap, 'actor': reward}
         first_map = 'Banc/KokiriForest/KokiriForest_Child_Static.bcett.byml.zs'
         second_map = 'Banc/KokiriForest/KokiriForest_Adult_Static.bcett.byml.zs'
         third_map = 'Banc/KokiriForest/KokiriForest_Adult_Dynamic.bcett.byml.zs'
@@ -522,7 +559,7 @@ class TriggerSeedTests(unittest.TestCase):
             'Nodes': [root, push], 'Replacement Table': [], 'Modules': [], 'Has Section 0x6C': True,
         })
         raw = {
-            first_map: byml({'Actors': [spider, {**spider, 'Hash': codec.U64(72)}, other]}),
+            first_map: byml({'Actors': [spider, {**spider, 'Hash': codec.U64(72)}, other, {**other, 'Hash': codec.U64(75)}]}),
             second_map: byml({'Actors': [spider]}),
             third_map: byml({'Actors': [native_spider]}),
             EVENT_PACK: codec.build_sarc({EVENT_MEMBER: graph}),
@@ -546,12 +583,14 @@ class TriggerSeedTests(unittest.TestCase):
         raw[RESTBL] = b'RESTBL' + struct.pack('<IIII', 1, 160, len(allocations), 0) + b''.join(
             struct.pack('<II', key, 4096) for key in allocations)
         maps = (first_map, second_map, third_map)
-        with self.assertRaisesRegex(ValueError, token):
-            prepare_skulltula_resources(tracking, maps[:2], raw.__getitem__)
+        _, _, partial, _ = prepare_world_pickup_resources(tracking, maps[:2], raw.__getitem__)
+        self.assertEqual(set(partial), {first, second, ground})
+        _, _, placed_only, _ = prepare_world_pickup_resources(tracking, maps, raw.__getitem__, skulltulas=False)
+        self.assertEqual(set(placed_only), {ground})
         wrong = dict(raw)
         wrong[first_map] = byml({'Actors': [{**spider, 'Dynamic': {'Drop__DropActor': native}}]})
-        with self.assertRaisesRegex(ValueError, first):
-            prepare_skulltula_resources(tracking, maps, wrong.__getitem__)
+        _, _, partial, _ = prepare_world_pickup_resources(tracking, maps, wrong.__getitem__)
+        self.assertEqual(set(partial), {token})
 
         with TemporaryDirectory() as directory:
             folder = Path(directory)
@@ -564,7 +603,7 @@ class TriggerSeedTests(unittest.TestCase):
             payload = json.dumps(original_tracking).encode()
             (source / 'tracking.json').write_bytes(payload)
             catalogue = {'seed_id': seed_id, 'checks': [dict(id=ident, name=ident, region='Kokiri Forest')
-                                                        for ident in (first, second, token)]}
+                                                        for ident in (first, second, token, ground)]}
             (source / 'checks.json').write_text(json.dumps(catalogue), encoding='utf-8')
             manifest['tracking']['sha256'] = sha256(payload).hexdigest()
             compressor = zstandard.ZstdCompressor()
@@ -589,7 +628,7 @@ class TriggerSeedTests(unittest.TestCase):
                   patch('oot_rando.game.world_maps.effective_members', return_value={key: key for key in stock})):
                 nup.return_value.read.side_effect = stock.__getitem__
                 nup_path = folder / 'fixture.nup'
-                self.assertEqual(prepare_seed(nup_path, source, output, skulltulas=True), 3)
+                self.assertEqual(prepare_seed(nup_path, source, output, skulltulas=True), 4)
                 self.assertEqual((source / 'tracking.json').read_bytes(), payload)
                 self.assertFalse((source / 'romfs' / third_map).exists())
 
@@ -607,8 +646,8 @@ class TriggerSeedTests(unittest.TestCase):
                     with self.assertRaises(KeyboardInterrupt):
                         prepare_seed_in_place(nup_path, source)
                 self.assertTrue((backup / 'pending.json').is_file())
-                self.assertEqual(prepare_seed_in_place(nup_path, source), (3, True))
-            self.assertEqual(prepare_seed_in_place('unused.nup', source), (3, False))
+                self.assertEqual(prepare_seed_in_place(nup_path, source), (4, True))
+            self.assertEqual(prepare_seed_in_place('unused.nup', source), (4, False))
             self.assertTrue((backup / 'changes.json').is_file())
             self.assertEqual((backup / 'originaux' / 'tracking.json').read_bytes(), payload)
             self.assertEqual((backup / 'originaux' / 'manifest.json').read_bytes(), original_manifest)
@@ -625,7 +664,7 @@ class TriggerSeedTests(unittest.TestCase):
                 return codec.load(prepared(path))['root']['Actors']
 
             record = json.loads((output / 'tracking.json').read_bytes())
-            flags = {ident: murmur3(trigger_flag_name(ident)) for ident in (first, second, token)}
+            flags = {ident: murmur3(trigger_flag_name(ident)) for ident in (first, second, token, ground)}
             self.assertEqual(record['trigger_flags'], flags)
             self.assertEqual(record['checks'], tracking['checks'])
             self.assertEqual(actors(first_map)[2], other)
@@ -633,9 +672,10 @@ class TriggerSeedTests(unittest.TestCase):
             name = 'Drop__DropActor'
             aliases = [entry['Dynamic'][name] for entry in (*actors(first_map)[:2], *actors(third_map))]
             self.assertEqual(actors(second_map)[0]['Dynamic'][name], aliases[0])
-            self.assertEqual(len(set(aliases)), 3)
+            aliases.append(actors(first_map)[3]['Gyaml'])
+            self.assertEqual(len(set(aliases)), 4)
 
-            for ident, alias in zip((first, second, token), aliases):
+            for ident, alias in zip((first, second, token, ground), aliases):
                 path = f'Pack/Actor/{alias}.pack.zs'
                 files = sarc(prepared(path))
                 self.assertLessEqual(len(alias), 25)
@@ -666,7 +706,7 @@ class TriggerSeedTests(unittest.TestCase):
             session = SaveConnection(output, save, StateStore(seed_id, flags), manual_dir=folder / 'manual',
                                      live_factory=lambda: reader)
             update = session.refresh()
-            self.assertEqual(update.states, {first: 'completed', second: 'unknown', token: 'unknown'})
+            self.assertEqual(update.states, {first: 'completed', second: 'unknown', token: 'unknown', ground: 'unknown'})
             self.assertEqual(update.rows[first]['source'], 'instrumented_trigger')
             self.assertEqual(update.rows[first]['reward'], '')
             reader.snapshot.return_value = dict(bool={100: True, flags[second]: True},
