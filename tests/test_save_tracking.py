@@ -7,7 +7,9 @@ import struct
 import tempfile
 import unittest
 
-from map_oot_rando.save_tracking import LEGACY_WORLD_FINGERPRINT, SaveConnection, apply_save_update, kakariko_variant
+from map_oot_rando.save_tracking import (
+    LEGACY_WORLD_FINGERPRINT, SaveConnection, apply_save_update, collection_diagnostic, kakariko_variant,
+)
 from map_oot_rando.state import StateStore
 
 
@@ -21,16 +23,18 @@ class VillageVariantTests(unittest.TestCase):
         self.assertTrue(kakariko_variant({4: True}, keys, 4, False))
 
 
-def write_seed(root, *, legacy_world=False, app_version=None, open_forest=False):
+def write_seed(root, *, legacy_world=False, app_version=None, generator_version=None, open_forest=False, source_rewards=None,
+               songs=None, castle_skip=False):
     from oot_rando.patching.randomize_kokiri import BUILD, TITLE
     from oot_rando.randomizer.randomizer_core import (
         ADAPTER_VERSION, GENERATOR_VERSION, Settings, settings_identity,
     )
 
     from oot_rando.logic.world import World
+    from oot_rando.patching.soul_adapter import murmur3
 
     settings = Settings('Synthetic Kokiri test')
-    generator = '0.12.8' if legacy_world else GENERATOR_VERSION
+    generator = generator_version or ('0.12.8' if legacy_world else GENERATOR_VERSION)
     seed_id = settings_identity(settings, generator, ADAPTER_VERSION)
     chest = 'ap#KF Kokiri Sword Chest'
     impa = 'ap#Kak Impas House Freestanding PoH'
@@ -41,6 +45,24 @@ def write_seed(root, *, legacy_world=False, app_version=None, open_forest=False)
                            'locations': {'KF Kokiri Sword Chest': ['Bomb Bag']}},
                     known_bool64=['42'], checks={'test': {
                         'collection': {'type': 'bool64', 'hash': '42'}, 'reward': 'Test item'}, chest: {}, impa: {}})
+    if source_rewards:
+        tracking['repeatables'] = []
+        for ident, (key, canonical, actor) in source_rewards.items():
+            checks.append({'id': ident, 'name': ident, 'region': 'Kokiri Forest'})
+            flag = key + 1000
+            tracking['known_bool64'].append(str(key))
+            tracking['checks'][ident] = {'collection': {'type': 'bool', 'hash': str(flag)}, 'reward': canonical}
+            if actor:
+                tracking['repeatables'].append({'id': ident, 'kind': 'pickup', 'canonical': canonical,
+                                                'flag_hash': flag, 'variants': [{'source': actor}]})
+    if songs:
+        tracking['event_markers'] = {}
+        for ident, event in songs.items():
+            checks.append({'id': ident, 'name': ident, 'region': 'Kokiri Forest'})
+            flag = f'RandoCheck.synthetic.{ident}'
+            tracking['checks'][ident] = {'collection': {'type': 'bool', 'hash': str(murmur3(flag))},
+                                         'reward': 'Test song reward'}
+            tracking['event_markers'][f'Event/EventFlow/{event}.bfevfl.zs'] = [{'flag': flag}]
     payload = json.dumps(tracking).encode()
     data = b'synthetic resource'
     manifest = dict(schema_version=1, title_id=TITLE, build_id=BUILD, seed_id=seed_id,
@@ -48,6 +70,8 @@ def write_seed(root, *, legacy_world=False, app_version=None, open_forest=False)
                     adapter_version=ADAPTER_VERSION,
                     tracking={'sha256': hashlib.sha256(payload).hexdigest()},
                     files={'fixture': {'size': len(data), 'sha256': hashlib.sha256(data).hexdigest()}})
+    if castle_skip:
+        manifest['skips'] = {'story_fixes': {'child_castle_start': ['RandoCastleSkip_0']}}
     (root / 'romfs').mkdir()
     (root / 'romfs' / 'fixture').write_bytes(data)
     (root / 'checks.json').write_text(json.dumps({'seed_id': seed_id, 'checks': checks}), encoding='utf-8')
@@ -56,24 +80,225 @@ def write_seed(root, *, legacy_world=False, app_version=None, open_forest=False)
     return seed_id
 
 
-def write_save(path, *, linked=True, collected=False, bombs=False, child=None):
-    from oot_rando.tracker.save_reader import FORMAT_VERSION, MAGIC, PROGRESS_TYPE_HASH
+def write_save(path, *, linked=True, collected=False, bombs=False, child=None, broken=(), flags=(), integers=()):
+    from oot_rando.formats.save_file import FORMAT_VERSION, MAGIC, PROGRESS_TYPE_HASH
 
     from oot_rando.tracker.live_memory import SEQUENCE_IS_CHILDHOOD
 
-    end = 32 + 8 * (36 + (child is not None))
+    end = 32 + 8 * (36 + (child is not None) + len(flags) + len(integers))
     header = struct.pack('<III', MAGIC, FORMAT_VERSION, end) + bytes(20)
     table = struct.pack('<IIIIII', 0, 0, 100, int(linked), 101, int(bombs))
     if child is not None:
         table += struct.pack('<II', SEQUENCE_IS_CHILDHOOD, int(child))
-    table += b''.join(struct.pack('<II', 0, section) for section in range(1, 33))
+    table += b''.join(struct.pack('<II', key, 1) for key in flags)
+    table += struct.pack('<IIII', 0, 1, 0, 2)
+    table += b''.join(struct.pack('<Ii', key, value) for key, value in integers)
+    table += b''.join(struct.pack('<II', 0, section) for section in range(3, 33))
     table += struct.pack('<II', PROGRESS_TYPE_HASH, end)
     sparse = struct.pack('<Q', 42) if collected else b''
+    sparse += b''.join(struct.pack('<Q', key) for key in broken)
     path.write_bytes(header + table + sparse + bytes(8))
 
 
 @unittest.skipUnless(find_spec('oot_rando'), 'Pinned OotrR sources not on PYTHONPATH')
 class SaveTrackingTests(unittest.TestCase):
+    def test_catalogue_alias_shares_only_automatic_collection_and_crater_token_requires_known_flag(self):
+        alias = 'ap#Gerudo Training Ground Near Scarecrow Chest'
+        chest = 'GerudoTrainingGround#9911316961118170383'
+        maze_key = 'ap#Gerudo Training Ground Freestanding Key'
+        maze_chest = 'GerudoTrainingGround#1883068192328530224'
+        bean = 'ap#DMC GS Bean Patch'
+        crate = 'ap#DMC GS Crate'
+        bean_flag, crate_flag = 6397182598322965076, 18219295034534354574
+        ids = (alias, chest, maze_key, maze_chest, bean, crate)
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            store = StateStore(write_seed(folder, source_rewards={
+                chest: (70, 'Test item', None), maze_chest: (71, 'Other item', None),
+            }), ids)
+            catalogue = json.loads((folder / 'checks.json').read_bytes())
+            tracking = json.loads((folder / 'tracking.json').read_bytes())
+            manifest = json.loads((folder / 'manifest.json').read_bytes())
+            for ident in (alias, maze_key, bean, crate):
+                catalogue['checks'].append({'id': ident, 'name': ident, 'region': 'Test'})
+                tracking['checks'][ident] = {'collection': None}
+            tracking['known_bool64'].append(str(bean_flag))
+            payload = json.dumps(tracking).encode()
+            manifest['tracking']['sha256'] = hashlib.sha256(payload).hexdigest()
+            (folder / 'tracking.json').write_bytes(payload)
+            (folder / 'manifest.json').write_text(json.dumps(manifest), encoding='utf-8')
+            (folder / 'checks.json').write_text(json.dumps(catalogue), encoding='utf-8')
+
+            report = collection_diagnostic(folder, store.seed_id)
+            self.assertEqual(report['checks'][alias], {'signal': 'shared', 'check': chest})
+            self.assertEqual(report['checks'][maze_key], {'signal': 'shared', 'check': maze_chest})
+            self.assertEqual(report['checks'][bean], {'signal': 'native'})
+            self.assertEqual(report['checks'][crate], {'signal': 'none'})
+            self.assertEqual(sum(report['counts'].values()), len(catalogue['checks']))
+            self.assertEqual(collection_diagnostic(folder, 'unrelated'), {'status': 'unavailable'})
+            save = folder / 'progress.sav'
+            write_save(save)
+            connection = SaveConnection(folder, save, store, manual_dir=folder / 'manual')
+            update = connection.refresh(manual_changes=((chest, True),))
+            self.assertEqual(update.rows[chest]['source'], 'manual')
+            self.assertFalse(update.rows[alias]['completed'])
+            self.assertFalse(update.rows[bean]['completed'])
+
+            write_save(save, broken=(bean_flag, crate_flag), flags=(1070,))
+            update = connection.refresh(manual_changes=((chest, False),))
+            self.assertEqual(update.rows[chest]['reward'], 'Test item')
+            self.assertEqual(update.rows[alias]['source'], 'save')
+            self.assertTrue(update.rows[alias]['completed'])
+            self.assertFalse(update.rows[maze_key]['completed'])
+            self.assertEqual(update.rows[alias]['reward'], '')
+            self.assertFalse(update.rows[alias]['untracked'])
+            self.assertTrue(update.rows[bean]['observed'])
+            self.assertFalse(update.rows[crate]['completed'])
+            self.assertTrue(update.rows[crate]['untracked'])
+
+            write_save(save, flags=(1071,))
+            update = connection.refresh()
+            self.assertFalse(update.rows[alias]['completed'])
+            self.assertTrue(update.rows[maze_key]['completed'])
+            self.assertEqual(update.rows[maze_key]['reward'], '')
+            self.assertFalse(update.rows[bean]['completed'])
+
+    def test_only_pickup_or_chest_opening_confirms_collection(self):
+        from unittest.mock import Mock
+
+        sources = {
+            70: ('rocks#70', 'TBox_Rupee_Green', 'Obj_BrokenRock_A_01'),
+            71: ('pots#71', 'Item_BombBundle_Small', 'Obj_Pot_A_02'),
+            72: ('crates#72', 'TBox_ArrowBundle_Medium', 'Obj_BrokenBox_A_01'),
+            73: ('bushes#73', 'TBox_DekuNutBundle', 'Obj_Plant_Grass_A_01'),
+            74: ('pots#74', 'Item_BombBag_Small', 'Obj_Pot_A_02'),
+            75: ('rocks#75', 'Obj_Heart_Piece', 'Obj_BrokenRock_A_02'),
+            76: ('76', 'TBox_Rupee_Blue', None),
+            77: ('trees#77', 'TBox_Rupee_Green', 'Obj_Tree_A_01'),
+            78: ('beehives#78', 'TBox_Rupee_Green', 'Obj_Kokiri_Beehive_A_01'),
+        }
+        ids = {key: f'KokiriForest#{row[0]}' for key, row in sources.items()}
+        rewards = {ids[key]: (key, canonical, actor) for key, (_, canonical, actor) in sources.items()}
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            save = folder / 'progress.sav'
+            store = StateStore(write_seed(folder, source_rewards=rewards), ids.values())
+            write_save(save, broken=(70, 71, 72, 73, 74, 75, 77, 78), flags=(1073, 1074, 1076, 1077))
+            before = save.read_bytes()
+            reader = Mock()
+            connection = SaveConnection(folder, save, store, live_factory=lambda: reader)
+            update = connection.refresh()
+            self.assertEqual({key for key, ident in ids.items() if update.states[ident] == 'completed'},
+                             {74, 76})
+            self.assertTrue(update.rows[ids[70]]['source_destroyed'])
+            self.assertFalse(update.rows[ids[70]]['observed'])
+            self.assertEqual(update.rows[ids[70]]['reward'], '')
+            self.assertTrue(update.rows[ids[73]]['untracked'])
+            self.assertFalse(update.rows[ids[73]]['observed'])
+            self.assertFalse(update.rows[ids[77]]['observed'])
+            self.assertFalse(update.rows[ids[77]].get('source_destroyed', False))
+            self.assertEqual(update.rows[ids[76]]['source'], 'save')
+            self.assertEqual(update.rows[ids[74]]['source'], 'save')
+            self.assertEqual(update.rows[ids[74]]['reward'], 'Item_BombBag_Small')
+            self.assertTrue(update.rows[ids[75]]['manual_confirmation'])
+            reader.snapshot.return_value = dict(bool={100: True}, bool64_complete=False, sha256='partial')
+            self.assertTrue(connection.refresh(live=True).rows[ids[70]]['source_destroyed'])
+            self.assertEqual(save.read_bytes(), before)
+            write_save(save)
+            self.assertEqual(connection.refresh().states[ids[70]], 'unknown')
+            reader.snapshot.return_value = dict(bool={100: True}, bool64={70: True},
+                                                bool64_complete=True, sha256='broken-live')
+            update = connection.refresh(live=True)
+            self.assertEqual(update.states[ids[70]], 'unknown')
+            self.assertTrue(update.rows[ids[70]]['source_destroyed'])
+            reader.snapshot.return_value['bool'] = {100: False}
+            self.assertEqual(connection.refresh(live=True).states[ids[70]], 'unknown')
+            write_save(save, linked=False, broken=(70,))
+            self.assertTrue(connection.refresh().reset)
+
+    def test_prepared_drop_waits_for_pickup_even_with_a_native_break_flag(self):
+        from oot_rando.patching.soul_adapter import murmur3
+        from map_oot_rando.trigger_seed import trigger_flag_name
+
+        ident = 'KokiriForest#rocks#70'
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            save = folder / 'progress.sav'
+            seed_id = write_seed(folder, source_rewards={ident: (70, 'TBox_Rupee_Green', 'Obj_BrokenRock_A_01')})
+            tracking_path = folder / 'tracking.json'
+            manifest_path = folder / 'manifest.json'
+            trigger = murmur3(trigger_flag_name(ident))
+            tracking = json.loads(tracking_path.read_bytes())
+            tracking['trigger_flags'] = {ident: trigger}
+            manifest = json.loads(manifest_path.read_bytes())
+            for prepared in (False, True):
+                with self.subTest(pickup_triggers=prepared):
+                    if prepared:
+                        tracking['pickup_triggers'] = True
+                    payload = json.dumps(tracking).encode()
+                    tracking_path.write_bytes(payload)
+                    manifest['tracking']['sha256'] = hashlib.sha256(payload).hexdigest()
+                    manifest_path.write_text(json.dumps(manifest), encoding='utf-8')
+                    write_save(save, broken=(70,), flags=(1070,))
+                    session = SaveConnection(folder, save, StateStore(seed_id, (ident,)), manual_dir=folder / 'manual')
+                    self.assertEqual(session.refresh().states[ident], 'unknown')
+                    report = collection_diagnostic(folder, seed_id)
+                    row = {'signal': 'prepared_mod' if prepared else 'none', 'source_destruction_signal': True}
+                    if not prepared:
+                        row['reason'] = 'native_flag_can_be_set_at_spawn'
+                    self.assertEqual(report['checks'][ident], row)
+                    write_save(save, broken=(70,), flags=(1070, trigger))
+                    update = session.refresh()
+                    self.assertEqual(update.states[ident], 'completed' if prepared else 'unknown')
+                    self.assertEqual(update.rows[ident]['source'], 'instrumented_trigger' if prepared else '')
+                    self.assertEqual(update.rows[ident]['reward'], '')
+
+    def test_gifts_use_receipt_flags_and_ignore_preset_story_flags_and_legacy_triggers(self):
+        from unittest.mock import Mock
+        from oot_rando.patching.soul_adapter import murmur3
+        from map_oot_rando.trigger_seed import trigger_flag_name
+
+        impa = 'song#Song from Impa'
+        malon = 'song#Song from Malon'
+        fairy = 'fairy#ZF Great Fairy Reward'
+        songs = {impa: 'Dm_MelodyGet_Zelda', malon: 'Dm_MelodyGet_Epona', fairy: 'Dm_FairyFountain_Frore'}
+        early_flags = tuple(murmur3(name) for name in
+                            ('HavePlayedEvent.Dm_MelodyGet_Zelda', 'HavePlayedEvent.Dm_MelodyGet_Epona',
+                             'RandoGreatFairy_Frore'))
+        for castle_skip in (False, True):
+            with self.subTest(castle_skip=castle_skip), tempfile.TemporaryDirectory() as directory:
+                folder = Path(directory)
+                save = folder / 'progress.sav'
+                seed_id = write_seed(folder, songs=songs, castle_skip=castle_skip)
+                tracking_path = folder / 'tracking.json'
+                manifest_path = folder / 'manifest.json'
+                tracking = json.loads(tracking_path.read_bytes())
+                manifest = json.loads(manifest_path.read_bytes())
+                legacy = murmur3(trigger_flag_name(fairy))
+                tracking['trigger_flags'] = {fairy: legacy}
+                payload = json.dumps(tracking).encode()
+                tracking_path.write_bytes(payload)
+                manifest['tracking']['sha256'] = hashlib.sha256(payload).hexdigest()
+                manifest.setdefault('skips', {}).setdefault('story_fixes', {})['great_fairy_frore'] = {
+                    'flow': 'Event/EventFlow/Dm_FairyFountain_Frore.bfevfl.zs',
+                    'before': 'Event174', 'flag': 'RandoGreatFairy_Frore',
+                }
+                manifest_path.write_text(json.dumps(manifest), encoding='utf-8')
+                reader = Mock()
+                session = SaveConnection(folder, save, StateStore(seed_id, songs), live_factory=lambda: reader)
+                write_save(save, flags=(*early_flags, legacy))
+                update = session.refresh()
+                self.assertEqual(set(update.states.values()), {'unknown'})
+                native = murmur3(f'RandoCheck.synthetic.{malon}')
+                reader.snapshot.return_value = dict(bool={100: True, native: True},
+                                                    bool64_complete=False, sha256='song-received')
+                update = session.refresh(live=True)
+                self.assertEqual(update.states[malon], 'completed')
+                self.assertEqual(update.rows[malon]['source'], 'save')
+                self.assertEqual(update.rows[malon]['reward'], 'Test song reward')
+                self.assertEqual(update.states[fairy], 'unknown')
+                self.assertEqual(session.refresh().states[malon], 'unknown')
+
     def test_preserves_both_logic_versions_independent_of_the_app_release(self):
         from oot_rando.logic.world import World
 
@@ -145,23 +370,23 @@ class SaveTrackingTests(unittest.TestCase):
             self.assertEqual(store.states['test'], 'unknown')
             self.assertIsNone(store.last_success)
 
-    def test_manual_mark_is_for_untracked_checks_and_isolated_by_save(self):
+    def test_manual_mark_is_isolated_by_save_and_rejected_when_already_automatic(self):
         with tempfile.TemporaryDirectory() as directory:
             folder = Path(directory)
             save, second = folder / 'progress.sav', folder / 'second.sav'
             manual = folder / 'app-data'
             untracked = 'ap#KF Kokiri Sword Chest'
             store = StateStore(write_seed(folder), ['test', untracked])
-            write_save(save)
+            write_save(save, collected=True)
             write_save(second)
             before = save.read_bytes()
             connection = SaveConnection(folder, save, store, manual_dir=manual)
             result = connection.refresh([(untracked, True), ('test', True)])
             self.assertEqual(result.states[untracked], 'completed')
-            self.assertEqual(result.states['test'], 'unknown')
+            self.assertEqual(result.states['test'], 'completed')
             self.assertEqual(result.rows[untracked]['source'], 'manual')
             self.assertEqual(result.rows[untracked]['reward'], '')
-            self.assertIn('suivi par la sauvegarde', result.action_error)
+            self.assertIn('confirmation manuelle', result.action_error)
             reopened = SaveConnection(folder, save, store, manual_dir=manual)
             self.assertEqual(reopened.refresh().states[untracked], 'completed')
             another = SaveConnection(folder, second, store, manual_dir=manual)
@@ -173,6 +398,39 @@ class SaveTrackingTests(unittest.TestCase):
             self.assertTrue(denied.action_error)
             write_save(save)
             self.assertEqual(reopened.refresh().states[untracked], 'blocked')
+
+    def test_manual_confirmation_recovers_a_tree_without_claiming_the_reward(self):
+        tree = 'KokiriForest#trees#77'
+        rock = 'KokiriForest#rocks#70'
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            save = folder / 'progress.sav'
+            manual = folder / 'manual'
+            seed_id = write_seed(folder, source_rewards={
+                tree: (77, 'Obj_Heart_Piece', 'Obj_Tree_A_01'),
+                rock: (70, 'TBox_Rupee_Green', 'Obj_BrokenRock_A_01'),
+            })
+            store = StateStore(seed_id, (tree, rock))
+            write_save(save)
+            before = save.read_bytes()
+            connection = SaveConnection(folder, save, store, manual_dir=manual)
+            update = connection.refresh([(tree, True)])
+            self.assertEqual(update.states[tree], 'completed')
+            self.assertEqual(update.states[rock], 'unknown')
+            self.assertTrue(update.rows[rock]['manual_confirmation'])
+            self.assertFalse(update.rows[tree]['observed'])
+            self.assertEqual(update.rows[tree]['reward'], '')
+            self.assertEqual(update.rows[tree]['source'], 'manual')
+            self.assertFalse(update.rows[tree]['manual_confirmation'])
+            self.assertEqual(save.read_bytes(), before)
+            connection = SaveConnection(folder, save, store, manual_dir=manual)
+            self.assertEqual(connection.refresh().rows[tree]['source'], 'manual')
+            write_save(save, flags=(1077,))
+            automatic = connection.refresh([(tree, False)])
+            self.assertEqual(automatic.rows[tree]['source'], 'save')
+            self.assertEqual(automatic.rows[tree]['reward'], 'Obj_Heart_Piece')
+            write_save(save)
+            self.assertEqual(connection.refresh().states[tree], 'unknown')
 
     def test_folder_prefers_newest_readable_matching_save_and_follows_updates(self):
         import os
@@ -395,11 +653,18 @@ class SaveTrackingTests(unittest.TestCase):
             write_save(save, child=True)
             before = save.read_bytes()
             reader = Mock()
+            reader.memory.pid = 41
             marker = {100: True, SEQUENCE_IS_CHILDHOOD: False}
             reader.snapshot.side_effect = [
                 dict(bool=marker, bool64={42: True}, bool64_complete=True, sha256='live'),
                 dict(bool=marker, bool64_complete=False, sha256='partial'),
+                dict(bool=marker, bool64_complete=False, sha256='partial'),
+                dict(bool=marker, bool64={42: True}, bool64_complete=True, sha256='live'),
+                dict(bool=marker, bool64={}, bool64_complete=True, sha256='rollback'),
                 dict(bool={100: False}, sha256='different-seed'),
+                dict(bool=marker, bool64_complete=False, sha256='partial'),
+                dict(bool=marker, bool64={42: True}, bool64_complete=True, sha256='live'),
+                dict(bool=marker, bool64_complete=False, sha256='partial'),
                 LiveUnavailable('game stopped'),
             ]
             factory = Mock(return_value=reader)
@@ -413,9 +678,18 @@ class SaveTrackingTests(unittest.TestCase):
             self.assertEqual(update.age, 'Adult')
             partial = session.refresh(live=True)
             self.assertEqual(partial.mode, 'live')
-            self.assertIn('chests at the latest save', partial.detail)
-            self.assertEqual(partial.states['test'], 'unknown')
+            self.assertIn('collectes de la dernière lecture mémoire', partial.detail)
+            self.assertEqual(partial.states['test'], 'completed')
+            fallback = session.refresh(live=True)
+            self.assertIn('chests at the latest save', fallback.detail)
+            self.assertEqual(fallback.states['test'], 'unknown')
+            self.assertEqual(session.refresh(live=True).states['test'], 'completed')
+            self.assertEqual(session.refresh(live=True).states['test'], 'unknown')
             self.assertEqual(session.refresh(live=True).mode, 'save')
+            self.assertEqual(session.refresh(live=True).states['test'], 'unknown')
+            self.assertEqual(session.refresh(live=True).states['test'], 'completed')
+            reader.memory.pid = 42
+            self.assertEqual(session.refresh(live=True).states['test'], 'unknown')
             self.assertEqual(session.refresh(live=True).mode, 'save')
             session.refresh()
             reader.memory.close.assert_called_once()

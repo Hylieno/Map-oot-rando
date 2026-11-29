@@ -161,6 +161,30 @@ class ExportTests(unittest.TestCase):
         self.assertEqual([row.position for row in rows], [scrub['Translate']] * 2)
         self.assertEqual({location_view(row) for row in rows}, {REGION_VIEWS[region]['Child']})
 
+    def test_training_ground_scarecrow_and_maze_key_use_chests_on_their_own_floors(self):
+        from map_oot_rando.scene import TRAINING_VIEWS, location_view
+
+        region = 'GerudoTrainingGround'
+        upper = 'ap#Gerudo Training Ground Near Scarecrow Chest'
+        lower = 'ap#Gerudo Training Ground Freestanding Key'
+        static = f'Banc/{region}/{region}_Static.bcett.byml.zs'
+        positions = {
+            '9911316961118170383': (static, (-1.48, 105, -48.05)),
+            '1883068192328530224': (static.replace('Static', 'Dynamic'), (22.82, 98.03, -45.62)),
+        }
+        document = export_scan({}, {}, provenance='ootrr-scan', regions=('KokiriForest', region))
+        document['locations'] = [
+            dict(id=f'{region}#{key}', name=key, category='full_chest', region=region,
+                 resource=resource, position=position)
+            for key, (resource, position) in positions.items()
+        ]
+        catalogue = dict(self.catalogue, checks=[
+            dict(id=ident, name=ident, category='vanilla', zone=region) for ident in (upper, lower)
+        ])
+        first, second = load_metadata(bind_catalogue(document, catalogue))
+        self.assertEqual((first.position, second.position), tuple(position for _, position in positions.values()))
+        self.assertEqual((location_view(first), location_view(second)), (TRAINING_VIEWS[1], TRAINING_VIEWS[0]))
+
     def setUp(self):
         self.groups = {'KokiriForest#123': [dict(
             resource='Banc/KokiriForest/Test', position=[1, 2, 3], label='KF_example')]}

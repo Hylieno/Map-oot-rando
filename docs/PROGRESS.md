@@ -1,3 +1,235 @@
+# Suivi du déclenchement des checks — 28 novembre 2026
+
+Le dernier diagnostic fourni confirme un signal pour les 1 088 checks
+de la seed préparée, dont les quatre étals de Kokiri, les quatre clés
+des cellules Gerudo et les deux pots de la salle 5 de Dodongo.
+Le joueur n’a signalé aucun problème de collecte en jeu lors de son essai.
+KF Shop Item 3 peut apparaître deux fois sur la carte Enfant car les
+deux stocks ont des positions distinctes. Les marqueurs partagent le même check.
+
+Le pack d’origine de ces deux pots sélectionne le cœur via un type
+de butin, avec un champ de référence d’acteur vide. La révision 5
+reconnaît ce type dans la table du cœur et utilise une référence d’acteur
+propre à chaque pot pour suivre le ramassage. La quantité, la
+probabilité et les autres propriétés de la table sont conservées.
+La reconstruction a été testée pour les deux placements avec le pack
+original et son dictionnaire de compression fournis par le joueur.
+Les placements et les récompenses de ce test automatisé sont synthétiques.
+
+La révision 4 reprend les correctifs de stock de Kokiri, suit les
+références de butin des pots jusque dans les ressources du jeu et
+cherche les indicateurs de collecte natifs des quatre clés dans les
+scripts de leurs cellules. Le suivi des clés exige quatre indicateurs
+distincts, persistants et initialement faux. La préparation conserve
+le repli sur les événements de ramassage privés des acteurs.
+Les tests couvrent ces entrées avec des ressources synthétiques.
+
+La préparation reconnaît le stock réduit de Kokiri masqué par
+l’indicateur de la seed et vérifie aussi la présence du marchand lié.
+Le test applique la modification OotrR puis vérifie le signal de
+l’étal actif. Les pots de Dodongo acceptent les définitions de butin
+héritées dans le pack. Le diagnostic précise pourquoi chaque étal,
+pot ou clé de cellule reste sans préparation lorsque sa ressource
+ne correspond pas au signal attendu.
+
+Le diagnostic de la seed préparée compte 569 signaux du mod et 248
+rejets de graphe de ramassage. La préparation accepte maintenant un
+graphe à plusieurs points d’entrée si une seule commande peut atteindre
+l’action de récupération. Un test conserve l’autre commande à
+l’identique et refuse un graphe où deux commandes mènent à cette action.
+
+Une variante inconnue de l’événement de ramassage laisse le check
+d’origine intact et la préparation continue pour les autres checks.
+Le diagnostic indique son identifiant et l’acteur de la récompense.
+Une seed sans nouveau signal compatible reste importable.
+
+Lorsqu’une seule lecture mémoire est incomplète, la carte conserve les
+collectes de la lecture précédente pour le même processus et la même
+sauvegarde. Une seconde lecture incomplète utilise la sauvegarde.
+Une lecture complète, un changement de processus ou un retour à
+la sauvegarde peut rétablir l’état antérieur des checks.
+
+L’import avec préparation peut reconstruire un ancien mod suivi à partir
+de sa sauvegarde des originaux. Le test vérifie la conservation du mod
+précédent après interruption, le refus d’un original modifié et la suppression
+des ressources ajoutées par l’ancienne préparation. L’opération conserve les
+fichiers de sauvegarde du jeu. Le redémarrage et une nouvelle partie
+restent nécessaires pour utiliser le schéma d’indicateurs mis à jour.
+
+Le diagnostic exporté après l’import inclut `collection_tracking`.
+Il indique le signal de chaque check et les entrées sans signal fiable,
+avec les mêmes règles que le suivi de sauvegarde. Le catalogue original
+fourni contient 686 signaux natifs, 11 entrées qui partagent le signal de
+leur emplacement physique et 391 entrées sans signal automatique fiable
+avant préparation. Ces chiffres décrivent les indicateurs disponibles
+et ne dépendent pas d’une partie jouée.
+
+Les récompenses des personnages, des Grandes Fées et des minijeux
+sont validées après leur remise. Les chansons suivent leur signal de
+collecte, y compris avec un saut de scénario. Le déclenchement d’une
+cinématique ou l’acceptation d’un achat Mojo laisse le check ouvert
+jusqu’à la remise. Les tests vérifient aussi la reprise du dialogue et
+la remise séparée des lots d’un minijeu. Une ancienne préparation
+continue d’utiliser le signal natif OotrR quand il existe.
+
+Les deux dernières entrées sans position du Gymnase Gerudo reprennent
+le placement et le signal des coffres de la passerelle de l’épouvantail
+et de la porte du Chant du Temps. OotrR 0.8.5 nomme le coffre de
+l’épouvantail dans ses libellés. Le coffre de la porte porte la seule
+clé native du côté droit du labyrinthe. Le catalogue fourni contient
+les deux drapeaux d’ouverture. Les tests exercent les deux étages et
+vérifient que chaque entrée suit uniquement l’ouverture de son coffre.
+
+La préparation des deux pots de la salle 5 de Dodongo relie le rubis
+bleu et le cœur de leur table de butin au même check par pot. Elle
+conserve les règles de sélection et la probabilité de la table. Le
+correctif s’applique si le pack contient une table de cœur reconnue.
+Le test synthétique vérifie les deux récompenses, l’indépendance des
+pots et le rejet d’une table dont le contenu diffère. Les ressources
+du jeu et le ramassage restent à valider en partie.
+
+Le tracker affiche la destruction d’une source dans le détail sans
+valider la collecte. Dans la seed de référence, 367 drapeaux natifs de
+consommables peuvent être écrits dès l’apparition de l’objet. Le tracker
+utilise les nouveaux drapeaux préparés au ramassage pour ces checks.
+Les anciens drapeaux expérimentaux de chute ou de défaite restent
+insuffisants pour confirmer une collecte. L’ouverture des coffres garde
+son signal natif.
+
+La préparation peut suivre un article de boutique d’origine à partir des
+actions natives de remise. Elle associe le type d’article et le numéro
+d’étal au lien de vente du marchand. Chaque étal reçoit son propre
+indicateur. Les 14 étals sans signal propre de la seed de référence
+correspondent aux scènes examinées. Les stocks alternatifs de Kokiri
+partagent l’indicateur si leurs conditions de présence sont opposées.
+Le test synthétique vérifie les étals d’articles identiques, les variantes
+de stock et le rejet d’un étal sans lien de vente. L’achat dans le jeu
+reste à vérifier. Un refus avant la remise ne compte pas comme un achat.
+
+La préparation peut ajouter un signal de collecte aux pots et buissons
+qui conservent un consommable fixe d’origine. Elle vérifie l’identifiant
+du placement, le type de source, l’absence de table de butin et le graphe
+de ramassage. La préparation des clés de la forteresse Gerudo utilise le
+graphe privé de la clé lorsque le pack déclare un événement compatible.
+La scène confirme que ce même objet sert au drop et à la clé déjà posée
+dans la cellule. Des ressources synthétiques couvrent les deux chemins de
+préparation. Leur fonctionnement avec les packs du jeu reste à confirmer.
+
+Neuf entrées du catalogue peuvent reprendre l’état automatique de leur
+emplacement physique quand la seed contient les deux identifiants. Le
+tracker peut aussi lire le drapeau natif de ramassage des deux Skulltulas
+enfant du cratère quand la seed déclare ces drapeaux. Un changement
+manuel et le retour à une sauvegarde antérieure sont couverts par les tests.
+
+La préparation couvre aussi les objets au sol et les cœurs de boss lorsque
+le dossier de la seed identifie leur placement exact. L’ouverture du
+coffre enregistre sa collecte selon le comportement OotrR. Les lots de
+minijeu sont enregistrés séparément à leur remise. Les tests synthétiques
+couvrent un objet au sol et plusieurs lots séparés. Les achats refusés avant la confirmation
+et les entrées du catalogue sans événement de remise ou placement vérifié
+restent à traiter.
+
+Les nouvelles préparations enregistrent les récompenses des sources
+répétables et des Skulltulas au ramassage. Pour un petit consommable,
+le mod retire l’écriture de collecte du démarrage de l’objet et
+utilise la présentation de ramassage d’OotrR. Le graphe écrit
+l’indicateur de la carte avant la vérification de capacité, puis
+exécute le chemin de collecte d’origine. Le graphe de comportement
+du jeton de Skulltula reste en place et son événement de ramassage
+porte désormais l’indicateur propre au drop. Les tests synthétiques
+couvrent le rubis d’un arbre, les consommables posés au sol et
+deux Skulltulas qui donnent le même objet. Un essai en jeu avec le
+mod d’origine préparé à nouveau reste nécessaire.
+
+Pour l’objet placé à l’emplacement de la lettre du lac Hylia, la
+préparation pose désormais l’indicateur dans le graphe privé de
+ramassage avant la vérification de capacité. Le graphe de remise
+et son indicateur OotrR restent en place. Les tests synthétiques
+couvrent un rubis, des bombes et des noix Mojo. Les objets au sol
+sans graphe privé continuent de dépendre du signal natif. Le
+comportement en jeu avec une bourse ou une réserve pleine reste
+à vérifier sur une nouvelle seed préparée.
+
+La préparation d’une seed peut comptabiliser les checks d’une même
+victoire avant le premier lot du bowling, du jeu de mémoire ou du tir
+à cheval. Elle vérifie la chaîne déclarée par OotrR et garde les
+indicateurs de collecte. Une victoire au bowling et une défaite sont
+couverts par un test synthétique. Les Grandes Fées peuvent aussi être
+suivies à partir de leur indicateur natif, posé avant l’attribution du
+cadeau sur les seeds où OotrR a appliqué ce correctif.
+
+Le diagnostic du jeu confirme que les sept appels des quatre pestes
+Mojo uniques partagent un contrôle des rubis après « Oui ». Le jeu
+entre ensuite dans le sous-événement qui remet la récompense. La
+préparation pose désormais l’indicateur de chaque peste à cette
+jonction, et laisse les branches d’annulation et de fonds insuffisants
+intactes. La structure a été vérifiée dans la trace fournie et le graphe
+modifié a été relu dans le test synthétique. L’écriture en jeu reste à
+confirmer. En boutique, le contrôle de capacité qui bloque la sélection
+intervient avant la demande de confirmation. Ce refus reste sans signal
+automatique d’achat confirmé.
+
+Le portable utilise désormais OotrR 0.8.5 (`d3fe85e`). La préparation
+utilise la validation du manifeste d’OotrR et vérifie la présence des
+données de suivi et du GameData requis. Les tests synthétiques couvrent
+la préparation d’une seed 0.8.4 et la préparation sur place en 0.8.5 avec
+une récompense piège. La préparation réelle en jeu reste à vérifier
+avec une seed 0.8.5 complète.
+
+Sur 160 ressources de scènes de référence, les deux versions
+associent les mêmes 1 088 identifiants du catalogue de test, dont 1 086
+localisés. Appliquer les 990 nouveaux libellés correspondant à ce
+catalogue conserve les positions. Les pièges sont des récompenses
+de checks existants. Deux checks déjà sans coordonnées au Gymnase
+Gerudo restent à vérifier sur le jeu.
+
+Le prototype `python -m map_oot_rando.trigger_seed jeu.nup seed sortie`
+prépare une copie d’une seed OotrR 0.8.4 pour une nouvelle partie. Il ajoute
+un indicateur distinct au lancement d’une récompense avec un événement
+OotrR identifié et à l’apparition des objets privés des sources répétables.
+La carte lit ces indicateurs en mémoire ou dans la sauvegarde. Le catalogue
+fourni déclare des points d’instrumentation pour 553 checks, dont 50 arbres,
+237 pots, 12 chansons et 31 checks de PNJ. La copie a été exercée sur des
+ressources synthétiques. Une validation dans le jeu requiert le NUP et le
+ROMFS correspondants. L’option expérimentale `--skulltulas` donne à chaque
+Skulltula d’or son propre indicateur à la création de sa récompense. La
+copie du mod relie le hash de chaque placement à une copie de son objet
+récompense. Elle conserve le comportement et le signal de collecte de
+l’objet. La seed fournie contient 98 identifiants de ce type, dont 43
+partagent un rubis vert. Le test synthétique couvre deux Skulltulas ayant
+le même objet, un placement partagé entre deux vues, un jeton natif, les
+allocations de la copie et la lecture des indicateurs en mémoire et en
+sauvegarde. Le jeu réel doit encore confirmer l’apparition de l’objet, la
+validation avant le ramassage et la persistance après sauvegarde et
+rechargement. Ce prototype cible OotrR 0.8.4 (révision `9bdc6d3`). Les autres
+événements sans point d’entrée connu exigent un repère précis dans leur
+propre logique.
+
+La préparation reconnaît les sous-événements de texte et de conversion
+progressive qu’OotrR peut intercaler entre une récompense et son indicateur
+de collecte. Le cas de la Sérénade de l’eau à la Grande Fée (`Event174`)
+est couvert par un test de régression avec les transformations d’OotrR.
+Un événement dont la chaîne ne peut pas être vérifiée conserve le suivi
+de collecte d’origine et laisse la préparation traiter les autres checks.
+
+L’import propose la préparation sur place, à activer explicitement pour
+une nouvelle partie. Il prépare les ressources avant de les publier,
+sauvegarde les fichiers touchés et vérifie le mod final. L’opération
+restaure les originaux si la validation échoue et sait récupérer une
+préparation interrompue au prochain essai. Les tests synthétiques comparent
+le mod préparé sur place à celui généré en copie et couvrent la réimportation.
+
+La carte lit l’ouverture de coffre signalée par OotrR et les événements
+de chanson identifiés. La mémoire et la sauvegarde fournissent ces
+indicateurs selon leur disponibilité. Le détail indique aussi la
+destruction d’une source en attente de confirmation de ramassage.
+Les checks qui exposent un signal fiable de collecte dans OotrR l’utilisent.
+La carte lit aussi l’événement de la récompense de Darunia quand la seed
+expose la règle de suivi correspondante. Pour un check sans signal de
+collecte fiable, **Confirmer la collecte** enregistre
+une confirmation réversible, dans la carte, pour la seed et le fichier
+de sauvegarde suivis.
+
 # Audit de navigation — 26 novembre 2026
 
 Le jeu des coffres de la Citadelle a sa propre vue schématique côté
