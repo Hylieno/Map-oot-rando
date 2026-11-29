@@ -1,9 +1,7 @@
 """Prepare a seed with independent trigger flags for a supported OotrR seed."""
 from collections import defaultdict
 from contextlib import contextmanager
-from copy import copy
 from hashlib import sha256
-from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import argparse
@@ -21,19 +19,41 @@ def trigger_flag_name(ident):
     return f'RandoMap.Trigger.{digest}'
 
 
-def add_event_triggers(raw, hooks):
+def add_event_triggers(raw, hooks, success=None):
     """Insert a setter before each verified reward, returning the flags added."""
-    from evfl.container import Container
-    from evfl.event import ActionEvent, Event, SubFlowEvent
+    from evfl.event import ActionEvent, SubFlowEvent
     from evfl.util import make_index
-    from oot_rando.formats.evfl_tools import links_to, parse_flow
+    from oot_rando.formats.evfl_tools import links_to
     from oot_rando.patching.progressive import ACTION_GUIDE, AFTER_PREFIX, CONVERTER_ENTRY
     from oot_rando.patching.song_adapter import DISPLAY_ENTRY, GET_FLOW, display_event_name
+    from oot_rando.patching.story_fixes import _Chart
 
-    flow = parse_flow(raw)
-    chart = flow.flowchart
-    events = {event.name: event for event in chart.events}
-    added = set()
+    editor = _Chart(raw)
+    chart, events = editor.chart, editor.events
+    added = {}
+    anchors, prizes = success_prize_sites(events, success) if success is not None else ((), ())
+
+    def insert(before, flags):
+        links = links_to(chart, before)
+        if not links:
+            return False
+        following = before
+        for index, flag in reversed(list(enumerate(flags))):
+            name = f'RandoMapTrigger_{before.name}' + (f'_{index}' if index else '')
+            following = editor.set_bool(name, flag, True, following)
+        # Appending setters preserves the existing subflow indices.
+        for source, kind, key in links:
+            target = make_index(following)
+            if kind == 'entry':
+                source.main_event = target
+            elif kind == 'nxt':
+                source.data.nxt = target
+            elif kind == 'case':
+                source.data.cases[key] = target
+            else:
+                source.data.forks[key] = target
+        return True
+
     for hook, flag in hooks:
         event_name = hook['event']
         reward = events.get(event_name)
@@ -58,33 +78,115 @@ def add_event_triggers(raw, hooks):
             following = following.data.nxt.v
         if following is not original:
             continue
-        links = links_to(chart, reward)
-        if not links:
-            continue
-        trigger = Event()
-        trigger.name, trigger.data = name, copy(original.data)
-        trigger.data.params = Container()
-        trigger.data.params.data = {'GameDataName': flag, 'Index': -1, 'Value': True}
-        trigger.data.nxt = make_index(reward)
-        # Keep all existing subflow indices intact by appending only the setter.
-        for source, kind, key in links:
-            target = make_index(trigger)
-            if kind == 'entry':
-                source.main_event = target
-            elif kind == 'nxt':
-                source.data.nxt = target
-            elif kind == 'case':
-                source.data.cases[key] = target
-            else:
-                source.data.forks[key] = target
-        chart.events.append(trigger)
-        events[name] = trigger
-        added.add(flag)
+        if insert(reward, (flag,)):
+            added[event_name] = flag
     if not added:
-        return raw, added
-    stream = BytesIO()
-    flow.write(stream)
-    return stream.getvalue(), added
+        return raw, set()
+    flags = sorted({added[event] for event in prizes if event in added})
+    if flags:
+        for anchor in anchors:
+            insert(anchor, flags)
+    result, _ = editor.write()
+    return result, set(added.values())
+
+
+def success_prize_sites(events, report):
+    """Find the verified start of a series of prizes granted for one win."""
+    from evfl.event import ActionEvent, SubFlowEvent, SwitchEvent
+    from oot_rando.patching.minigame_rewards import (
+        ARCHERY_DOUBLE_ENTRY, ARCHERY_FLOW, ARCHERY_HEART_ENTRY, BOWLING_FLOW,
+        SKULL_KID_FLOW, SKULL_KID_LAST_GRADE,
+    )
+
+    def step(name, kind):
+        event = events.get(name)
+        return event if event is not None and isinstance(event.data, kind) else None
+
+    def follows(start, target):
+        # OotrR can insert saved flags and other reward actions along this edge.
+        following = start.data.nxt.v
+        visited = {start}
+        while following is not None and following not in visited:
+            if following is target:
+                return True
+            if not following.name.startswith('Rando') or not hasattr(following.data, 'nxt'):
+                break
+            visited.add(following)
+            following = following.data.nxt.v
+        return False
+
+    if report.get('flow') == BOWLING_FLOW and report.get('chain') == ['Event309', 'Event76', 'Event143']:
+        bundle = step('Event309', SubFlowEvent)
+        choice = step('Event76', SwitchEvent)
+        bags = [step(name, SubFlowEvent) for name in ('Event304', 'Event306')]
+        heart = step('Event143', SubFlowEvent)
+        if (bundle and choice and follows(bundle, choice)
+                and heart and all(bag and follows(bag, heart) for bag in bags)
+                and {link.v for link in choice.data.cases.values()} == set(bags)):
+            return (bundle,), ('Event304', 'Event306', 'Event143')
+    if (report.get('flow') == SKULL_KID_FLOW and report.get('chain') == ['Event22', 'Event23', 'Event64']
+            and report.get('grade') == SKULL_KID_LAST_GRADE):
+        blue = step('Event22', SubFlowEvent)
+        red = step('Event23', SubFlowEvent)
+        after_blue = step('Event204', ActionEvent)
+        after_red = step('Event202', ActionEvent)
+        check = step('Event64', SwitchEvent)
+        if (blue and red and after_blue and after_red and check and follows(blue, after_blue)
+                and follows(after_blue, red) and follows(red, after_red) and follows(after_red, check)
+                and 1 in check.data.cases and check.data.cases[1].v is events.get('Event24')
+                and check.data.cases[1].v is not None):
+            return (blue,), ('Event24',)
+    if report.get('flow') == ARCHERY_FLOW and report.get('chain') == ['Event117', 'Event110']:
+        heart, other, double = (step(name, SubFlowEvent) for name in ('Event117', 'Event119', 'Event110'))
+        if (heart and other and double and heart.data.entry_point_name == ARCHERY_HEART_ENTRY
+                and double.data.entry_point_name == ARCHERY_DOUBLE_ENTRY
+                and follows(heart, double) and follows(other, double)):
+            return (heart, other), ('Event319', 'Event320', 'Event322')
+    return (), ()
+
+
+def commerce_diagnostic(nup_path, seed_folder):
+    """Describe the purchase graphs from the local game, without exporting game files."""
+    from evfl.common import Argument
+    from evfl.event import ActionEvent, SubFlowEvent, SwitchEvent
+    from oot_rando.formats.evfl_tools import event_params_of, next_events, parse_flow
+    from oot_rando.formats.inspect_nup import Nup
+    from oot_rando.formats.inspect_resources import decompress, dictionaries
+    from oot_rando.patching.qol_patches import SCRUB_FLOW
+    from oot_rando.patching.shop_bottles import DISPLAY_SHOP_FLOW
+
+    result = {}
+    nup = Nup(nup_path)
+    with nup.stream:
+        compression = dictionaries(nup)
+        for resource in (DISPLAY_SHOP_FLOW, SCRUB_FLOW):
+            mod_file = seed_folder / 'romfs' / resource
+            binary = mod_file.read_bytes() if mod_file.is_file() else nup.read(nup.latest('romfs/' + resource))
+            chart = parse_flow(decompress(binary, compression)).flowchart
+            rows = {}
+            for event in chart.events:
+                data = event.data
+                row = {'type': type(data).__name__, 'next': [step.name for step in next_events(event) if step]}
+                if isinstance(data, (ActionEvent, SwitchEvent, SubFlowEvent)):
+                    params = event_params_of(event)
+                    row['parameters'] = sorted(params)
+                    row['arguments'] = {name: str(value) for name, value in params.items()
+                                        if isinstance(value, Argument)}
+                if isinstance(data, (ActionEvent, SwitchEvent)):
+                    row['actor'] = str(data.actor.v.identifier)
+                if isinstance(data, ActionEvent):
+                    row['action'] = data.actor_action.v.v
+                if isinstance(data, SwitchEvent):
+                    row['query'] = data.actor_query.v.v
+                    row['cases'] = {str(index): link.v.name for index, link in data.cases.items() if link.v}
+                if isinstance(data, SubFlowEvent):
+                    row.update(flow=data.res_flowchart_name, entry=data.entry_point_name)
+                rows[event.name] = row
+            result[chart.name] = {
+                'entries': {entry.name: entry.main_event.v.name for entry in chart.entry_points if entry.main_event.v},
+                'events': rows,
+            }
+    return result
 
 
 def add_drop_trigger(raw, flag):
@@ -275,6 +377,10 @@ def prepare_trigger_resources(manifest, tracking, read_raw, extra_flags=None):
     flags = dict(extra_flags or {})
     event_candidates = {}
     resources = {}
+    story = (manifest.get('skips') or {}).get('story_fixes', {})
+    success_flows = {report['flow']: report
+                     for key in ('bowling_all_prizes', 'memory_game_all_rewards', 'archery_all_prizes')
+                     if (report := story.get(key)) and report.get('flow')}
     for resource, markers in tracking.get('event_markers', {}).items():
         if resource not in manifest['files']:
             continue
@@ -286,7 +392,7 @@ def prepare_trigger_resources(manifest, tracking, read_raw, extra_flags=None):
                 event_candidates[trigger] = ident
                 events[resource].append((marker, trigger))
     for resource, hooks in events.items():
-        patched, added = add_event_triggers(read_raw(resource), hooks)
+        patched, added = add_event_triggers(read_raw(resource), hooks, success_flows.get(resource))
         if added:
             resources[resource] = patched
             flags.update((event_candidates[flag], flag) for flag in added)

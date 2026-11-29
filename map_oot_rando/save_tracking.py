@@ -78,6 +78,7 @@ def event_trigger_flags(metadata, manifest):
     """Match proven native events with the seed's corresponding checks."""
     from oot_rando.patching.child_castle_skip import enabled as child_castle_skipped
     from oot_rando.patching.soul_adapter import murmur3
+    from oot_rando.patching.story_fixes import GREAT_FAIRIES, GREAT_FAIRY_FLAG_PREFIX, fairy_flow
 
     skips = (manifest.get('skips') or {}).get('story_fixes', {})
     skip_impa = child_castle_skipped((manifest.get('settings') or {}).get('full')) or 'child_castle_start' in skips
@@ -99,6 +100,19 @@ def event_trigger_flags(metadata, manifest):
                    and collection == {'type': 'bool', 'hash': str(murmur3(marker['flag']))} for marker in markers):
                 flags[ident] = murmur3(f'HavePlayedEvent.{event}')
                 break
+    # The story fix writes a dedicated fountain flag before handing out its prize.
+    for name, reward_event, _ in GREAT_FAIRIES:
+        flow, native_flag = fairy_flow(name), GREAT_FAIRY_FLAG_PREFIX + name
+        fix = skips.get('great_fairy_' + name.lower()) or {}
+        if (fix.get('flow'), fix.get('before'), fix.get('flag')) != (flow, reward_event, native_flag):
+            continue
+        for record in event_markers.get(flow, ()):
+            _, _, ident = record['flag'].partition('.fairy#')
+            if not ident or record.get('event') != reward_event:
+                continue
+            ident = 'fairy#' + ident
+            if checks.get(ident, {}).get('collection') == {'type': 'bool', 'hash': str(murmur3(record['flag']))}:
+                flags[ident] = murmur3(native_flag)
     return flags
 
 

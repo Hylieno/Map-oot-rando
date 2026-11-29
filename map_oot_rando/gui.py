@@ -20,7 +20,7 @@ from .model import Location, REGION_NAMES, SURFACE_MIN_Y, load_metadata, resourc
 from .state import StateStore
 from .save_profiles import SaveProfiles, local_tracker_dir
 from .save_tracking import SaveConnection, SaveUpdate, apply_save_update
-from .trigger_seed import SEED_BACKUP, prepare_seed, prepare_seed_in_place
+from .trigger_seed import SEED_BACKUP, commerce_diagnostic, prepare_seed, prepare_seed_in_place
 from .scene import (BURNT_VILLAGE, CASTLE_COURT, DAMPE_ROUTES, DREAM_BATTLE_VIEWS, DREAM_SCENE_VIEWS,
                     DUNGEON_ATLAS_KEYS, DUNGEON_FLOORS,
                     FIRE_KAKARIKO_ARRIVAL, FIRE_KAKARIKO_CONTINUE, FIRE_VIEWS, FLOOR_OPTIONS,
@@ -296,7 +296,7 @@ class MapApplication:
         else:
             self.load(document)
 
-    def load(self, document, *, seed_folder=None, resume_tracking=True):
+    def load(self, document, *, seed_folder=None, resume_tracking=True, nup=None):
         locations = load_metadata(document)  # Validate before replacing current state.
         scenes = group_scenes(read_scenes(document))
         synthetic = document['provenance'] == 'synthetic'
@@ -325,6 +325,7 @@ class MapApplication:
         self.scenes = scenes
         self.document = document
         self.seed_folder = seed_folder
+        self.imported_nup = nup
         self.tracking_stop.set()
         self.save_generation += 1
         self.save_commands = None
@@ -440,7 +441,7 @@ class MapApplication:
                 raise ValueError('Une préparation a été interrompue. Relance l’import avec le suivi '
                                  'des déclenchements coché pour reprendre.')
             document = import_seed(nup, checks, lambda msg: self.import_events.put(('progress', msg)))
-            return 'done', (document, folder, preparation)
+            return 'done', (document, folder, preparation, nup)
 
         self.run_import_task(scan)
 
@@ -475,9 +476,9 @@ class MapApplication:
                     continue
                 self.set_import_busy(False)
                 if event == 'done':
-                    document, folder, preparation = value
+                    document, folder, preparation, nup = value
                     applied = preparation is not None and preparation[1]
-                    self.load(document, seed_folder=folder, resume_tracking=not applied)
+                    self.load(document, seed_folder=folder, resume_tracking=not applied, nup=nup)
                     if applied:
                         self.import_status.set('Mod préparé sur place.')
                         messagebox.showinfo('Mod préparé',
@@ -810,10 +811,15 @@ class MapApplication:
                                                 defaultextension='.json', filetypes=[('Diagnostic JSON', '*.json')])
         if not path:
             return
-        # Keep only map metadata. No image, save bytes, local path or item rewards.
+        # The report contains technical metadata with no game files or local paths.
         diagnostic = {key: self.document[key] for key in (
             'schema_version', 'region', 'regions', 'upstream_revision', 'provenance',
             'locations', 'scenes', 'diagnostics', 'map_capture_candidates') if key in self.document}
+        if self.imported_nup is not None:
+            try:
+                diagnostic['commerce'] = commerce_diagnostic(self.imported_nup, self.seed_folder)
+            except Exception:
+                diagnostic['commerce'] = {'status': 'unavailable'}
         coverage = {view: {'source': background.source, 'image_size': background.image.size,
                            'checked': 0, 'outside': []}
                     for view, background in self.aerial.items()

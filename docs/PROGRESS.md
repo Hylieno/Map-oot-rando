@@ -1,5 +1,20 @@
 # Suivi du déclenchement des checks — 28 novembre 2026
 
+La préparation d’une seed peut comptabiliser les checks d’une même
+victoire avant le premier lot du bowling, du jeu de mémoire ou du tir
+à cheval. Elle vérifie la chaîne déclarée par OotrR et garde les
+indicateurs de collecte. Une victoire au bowling et une défaite sont
+couverts par un test synthétique. Les Grandes Fées peuvent aussi être
+suivies à partir de leur indicateur natif, posé avant l’attribution du
+cadeau sur les seeds où OotrR a appliqué ce correctif.
+
+Le refus pour capacité dans les boutiques et chez les pestes Mojo
+marchandes reste à analyser. Le diagnostic de carte exporté après un
+import inclut les noms de nœuds et de branches des deux graphes de
+commerce issus du jeu local. Cela permet de repérer un éventuel signal
+d’acceptation propre au check, sans rendre les fichiers du jeu nécessaires
+au partage du diagnostic.
+
 Le portable utilise désormais OotrR 0.8.5 (`d3fe85e`). La préparation
 utilise la validation du manifeste d’OotrR et vérifie la présence des
 données de suivi et du GameData requis. Les tests synthétiques couvrent

@@ -178,6 +178,22 @@ class SaveTrackingTests(unittest.TestCase):
                                                     bool64_complete=False, sha256='song-played')
                 self.assertEqual(session.refresh(live=True).states[malon], 'completed')
 
+    def test_great_fairy_uses_fountain_flag_before_reward(self):
+        from oot_rando.patching.soul_adapter import murmur3
+        from map_oot_rando.save_tracking import event_trigger_flags
+
+        ident = 'fairy#ZF Great Fairy Reward'
+        flow = 'Event/EventFlow/Dm_FairyFountain_Frore.bfevfl.zs'
+        flag = 'RandoCheck.fixture.' + ident
+        receipt = 'RandoGreatFairy_Frore'
+        metadata = {'checks': {ident: {'collection': {'type': 'bool', 'hash': str(murmur3(flag))}}},
+                    'event_markers': {flow: [{'event': 'Event174', 'flag': flag}]}}
+        story = {'great_fairy_frore': {'flow': flow, 'before': 'Event174', 'flag': receipt}}
+        manifest = {'skips': {'story_fixes': story}}
+        self.assertEqual(event_trigger_flags(metadata, manifest), {ident: murmur3(receipt)})
+        story['great_fairy_frore']['before'] = 'Event175'
+        self.assertEqual(event_trigger_flags(metadata, manifest), {})
+
     def test_preserves_both_logic_versions_independent_of_the_app_release(self):
         from oot_rando.logic.world import World
 

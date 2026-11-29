@@ -26,6 +26,64 @@ def ainb_node(index, node_type, children=()):
 @unittest.skipUnless(find_spec('oot_rando') and find_spec('evfl') and find_spec('ainb'),
                      'Pinned OotrR and binary format readers are required')
 class TriggerSeedTests(unittest.TestCase):
+    def test_bowling_win_marks_both_checks_before_the_first_prize(self):
+        from evfl.container import Container
+        from evfl.entry_point import EntryPoint
+        from evfl.event import Event, SubFlowEvent
+        from evfl.evfl import EventFlow
+        from evfl.flowchart import Flowchart
+        from evfl.util import make_index
+        from oot_rando.formats.evfl_tools import parse_flow
+        from oot_rando.patching.event_patch import add_collection_markers
+        from oot_rando.patching.minigame_rewards import BOWLING_FLOW
+        from oot_rando.patching.story_fixes import _Chart
+
+        flow = EventFlow()
+        flow.name = 'MiniGame_BombchuBowling'
+        flow.flowchart = chart = Flowchart()
+        chart.name = flow.name
+        prizes = {}
+        for name in ('Event309', 'Event304', 'Event306', 'Event143', 'Loss'):
+            item = Event()
+            item.name, item.data = name, SubFlowEvent()
+            item.data.res_flowchart_name, item.data.entry_point_name = 'GetPouchContent', 'GetPouchContentByActorName'
+            item.data.params = Container()
+            item.data.params.data = {'ActorName': 'Fixture'}
+            chart.events.append(item)
+            prizes[name] = item
+        for name, target in (('Win', 'Event309'), ('Lose', 'Loss')):
+            entry = EntryPoint(name)
+            entry.main_event = make_index(prizes[target])
+            chart.entry_points.append(entry)
+        for bag in ('Event304', 'Event306'):
+            prizes[bag].data.nxt = make_index(prizes['Event143'])
+        stream = BytesIO()
+        flow.write(stream)
+
+        editor = _Chart(stream.getvalue())
+        events = editor.events
+        choice = editor.switch('Event76', 'EventQueryIsGameDataBool',
+                               {'GameDataName': 'FixtureLargeBag', 'Index': -1},
+                               events['Event304'], events['Event306'])
+        events['Event309'].data.nxt = make_index(choice)
+        raw, _ = editor.write()
+        native = {'Event304': 'BagCollected', 'Event306': 'BagCollected', 'Event143': 'HeartCollected'}
+        raw, hooks = add_collection_markers(raw, native)
+        requested = [(hook, hook['flag'] + 'Trigger') for hook in hooks]
+        report = {'flow': BOWLING_FLOW, 'chain': ['Event309', 'Event76', 'Event143']}
+        patched, added = add_event_triggers(raw, requested, report)
+        self.assertEqual(added, {'BagCollectedTrigger', 'HeartCollectedTrigger'})
+        chart = parse_flow(patched).flowchart
+        entries = {entry.name: entry.main_event.v for entry in chart.entry_points}
+        self.assertEqual(entries['Lose'].name, 'Loss')
+        event = entries['Win']
+        self.assertEqual(event.data.params.data['GameDataName'], 'BagCollectedTrigger')
+        event = event.data.nxt.v
+        self.assertEqual(event.data.params.data['GameDataName'], 'HeartCollectedTrigger')
+        self.assertEqual(event.data.nxt.v.name, 'Event309')
+        by_name = {event.name: event for event in chart.events}
+        self.assertEqual(by_name['Event304'].data.nxt.v.data.params.data['GameDataName'], 'BagCollected')
+
     def test_fairy_reward_keeps_ootrr_song_display_and_collection(self):
         from evfl.container import Container
         from evfl.entry_point import EntryPoint
