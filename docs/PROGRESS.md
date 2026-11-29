@@ -1,17 +1,20 @@
 # Suivi du déclenchement des checks — 28 novembre 2026
 
-Le dernier diagnostic fourni couvre 1 086 des 1 088 checks de la seed.
-Il confirme les signaux des quatre étals de Kokiri et des quatre clés
-des cellules Gerudo. Les deux entrées restantes sont les pots de la
-salle 5 de Dodongo. Leur pack d’origine sélectionne le cœur via un type
+Le dernier diagnostic fourni confirme un signal pour les 1 088 checks
+de la seed préparée, dont les quatre étals de Kokiri, les quatre clés
+des cellules Gerudo et les deux pots de la salle 5 de Dodongo.
+Le joueur n’a signalé aucun problème de collecte en jeu lors de son essai.
+KF Shop Item 3 peut apparaître deux fois sur la carte Enfant car les
+deux stocks ont des positions distinctes. Les marqueurs partagent le même check.
+
+Le pack d’origine de ces deux pots sélectionne le cœur via un type
 de butin, avec un champ de référence d’acteur vide. La révision 5
 reconnaît ce type dans la table du cœur et utilise une référence d’acteur
 propre à chaque pot pour suivre le ramassage. La quantité, la
 probabilité et les autres propriétés de la table sont conservées.
 La reconstruction a été testée pour les deux placements avec le pack
 original et son dictionnaire de compression fournis par le joueur.
-Les placements et les récompenses du test sont synthétiques. La
-préparation de la seed complète et la collecte en jeu restent à vérifier.
+Les placements et les récompenses de ce test automatisé sont synthétiques.
 
 La révision 4 reprend les correctifs de stock de Kokiri, suit les
 références de butin des pots jusque dans les ressources du jeu et
