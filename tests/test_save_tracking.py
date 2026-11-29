@@ -98,6 +98,53 @@ def write_save(path, *, linked=True, collected=False, bombs=False, child=None, b
 
 @unittest.skipUnless(find_spec('oot_rando'), 'Pinned OotrR sources not on PYTHONPATH')
 class SaveTrackingTests(unittest.TestCase):
+    def test_catalogue_alias_shares_only_automatic_collection_and_crater_token_requires_known_flag(self):
+        alias = 'ap#Gerudo Training Ground Stalfos Chest'
+        chest = 'GerudoTrainingGround#13501407288943710656'
+        bean = 'ap#DMC GS Bean Patch'
+        crate = 'ap#DMC GS Crate'
+        bean_flag, crate_flag = 6397182598322965076, 18219295034534354574
+        ids = (alias, chest, bean, crate)
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            store = StateStore(write_seed(folder, source_rewards={chest: (70, 'Test item', None)}), ids)
+            catalogue = json.loads((folder / 'checks.json').read_bytes())
+            tracking = json.loads((folder / 'tracking.json').read_bytes())
+            manifest = json.loads((folder / 'manifest.json').read_bytes())
+            for ident in (alias, bean, crate):
+                catalogue['checks'].append({'id': ident, 'name': ident, 'region': 'Test'})
+                tracking['checks'][ident] = {'collection': None}
+            tracking['known_bool64'].append(str(bean_flag))
+            payload = json.dumps(tracking).encode()
+            manifest['tracking']['sha256'] = hashlib.sha256(payload).hexdigest()
+            (folder / 'tracking.json').write_bytes(payload)
+            (folder / 'manifest.json').write_text(json.dumps(manifest), encoding='utf-8')
+            (folder / 'checks.json').write_text(json.dumps(catalogue), encoding='utf-8')
+
+            save = folder / 'progress.sav'
+            write_save(save)
+            connection = SaveConnection(folder, save, store, manual_dir=folder / 'manual')
+            update = connection.refresh(manual_changes=((chest, True),))
+            self.assertEqual(update.rows[chest]['source'], 'manual')
+            self.assertFalse(update.rows[alias]['completed'])
+            self.assertFalse(update.rows[bean]['completed'])
+
+            write_save(save, broken=(bean_flag, crate_flag), flags=(1070,))
+            update = connection.refresh(manual_changes=((chest, False),))
+            self.assertEqual(update.rows[chest]['reward'], 'Test item')
+            self.assertEqual(update.rows[alias]['source'], 'save')
+            self.assertTrue(update.rows[alias]['completed'])
+            self.assertEqual(update.rows[alias]['reward'], '')
+            self.assertFalse(update.rows[alias]['untracked'])
+            self.assertTrue(update.rows[bean]['observed'])
+            self.assertFalse(update.rows[crate]['completed'])
+            self.assertTrue(update.rows[crate]['untracked'])
+
+            write_save(save)
+            update = connection.refresh()
+            self.assertFalse(update.rows[alias]['completed'])
+            self.assertFalse(update.rows[bean]['completed'])
+
     def test_checks_use_verified_breakage_or_the_chest_opening_flag_regardless_of_reward(self):
         from unittest.mock import Mock
 

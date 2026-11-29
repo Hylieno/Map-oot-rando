@@ -6,6 +6,7 @@ import struct
 from types import FunctionType
 
 from .link_position import LinkPosition, read_link_position
+from .metadata import CATALOGUE_PLACEMENT_ALIASES, CRATER_CHILD_SKULLTULAS
 from .save_discovery import SaveDirectory
 from .save_profiles import local_tracker_dir
 from .state import tracker_states
@@ -145,6 +146,7 @@ class SaveConnection:
             broken_sources = frozenset()
             played_events = frozenset()
             instrumented_triggers = frozenset()
+            native_pickups = frozenset()
 
             def check_state(self, ident):
                 state = super().check_state(ident)
@@ -155,6 +157,15 @@ class SaveConnection:
                         state.update(completed=True, source='event_played')
                     elif ident in self.instrumented_triggers:
                         state.update(completed=True, source='instrumented_trigger')
+                    elif ident in self.native_pickups:
+                        state.update(completed=True, source='save', observed=True)
+                if ident in self.native_pickup_flags:
+                    state['untracked'] = False
+                if target := self.collection_aliases.get(ident):
+                    original = self.check_state(target)
+                    state['untracked'] = False
+                    if original['observed'] or original['source'] == 'instrumented_trigger':
+                        state.update(completed=True, source=original['source'], observed=original['observed'])
                 if ident in self.manual.completed:
                     state['manual_confirmation'] = False
                 elif not state['completed'] and ident in self.catalogue_ids and ident not in self.action_checks:
@@ -203,6 +214,8 @@ class SaveConnection:
                 self.played_events = {ident for ident, key in self.event_flags.items() if flags.get(key) is True}
                 self.instrumented_triggers = {ident for ident, key in self.trigger_flags.items()
                                               if flags.get(key) is True}
+                self.native_pickups = {ident for ident, key in self.native_pickup_flags.items()
+                                       if native.get(key) is True}
                 flag = flags.get(SEQUENCE_IS_CHILDHOOD)
                 self.age = {True: 'Child', False: 'Adult'}.get(flag)
                 patch = ((self.manifest.get('skips') or {}).get('story_fixes') or {}).get(
@@ -220,6 +233,20 @@ class SaveConnection:
         self.session.trigger_flags = {ident: key for ident, key in self.session.metadata.get('trigger_flags', {}).items()
                                       if ident in self.session.catalogue_ids and type(key) is int
                                       and key == murmur3(trigger_flag_name(ident))}
+        checks = self.session.metadata['checks']
+        known = set(self.session.metadata.get('known_bool64', ()))
+        # Vanilla crater tokens record the owner only after Link takes the token.
+        self.session.native_pickup_flags = {
+            ident: key for (_, key), ident in CRATER_CHILD_SKULLTULAS.items()
+            if ident in self.session.catalogue_ids and str(key) in known
+            and not checks.get(ident, {}).get('collection') and ident not in self.session.trigger_flags
+        }
+        self.session.collection_aliases = {
+            ident: target for ident, target in CATALOGUE_PLACEMENT_ALIASES.items()
+            if {ident, target} <= self.session.catalogue_ids
+            and not checks.get(ident, {}).get('collection') and ident not in self.session.trigger_flags
+            and (checks.get(target, {}).get('collection') or target in self.session.trigger_flags)
+        }
         self.session.break_flags = {ident: key for ident, key in source_break_flags(self.session.metadata).items()
                                     if ident not in self.session.trigger_flags}
         self.session.event_flags = {ident: key for ident, key in event_trigger_flags(

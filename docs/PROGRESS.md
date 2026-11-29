@@ -1,5 +1,11 @@
 # Suivi du déclenchement des checks — 28 novembre 2026
 
+Neuf entrées du catalogue peuvent reprendre l’état automatique de leur
+emplacement physique quand la seed contient les deux identifiants. Le
+tracker peut aussi lire le drapeau natif de ramassage des deux Skulltulas
+enfant du cratère quand la seed déclare ces drapeaux. Un changement
+manuel et le retour à une sauvegarde antérieure sont couverts par les tests.
+
 La préparation couvre aussi les objets au sol et les cœurs de boss lorsque
 le dossier de la seed identifie leur placement exact. L’ouverture du
 coffre enregistre sa collecte selon le comportement OotrR. Les lots de
