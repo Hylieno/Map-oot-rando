@@ -99,6 +99,21 @@ class GuiTests(unittest.TestCase):
         self.assertEqual(app.seed_folder, checks.resolve().parent)
         self.assertEqual(app.import_status.get(), 'Mod préparé sur place.')
 
+    def test_import_opens_the_map_when_no_tracking_hook_is_compatible(self):
+        from unittest.mock import patch
+        from map_oot_rando.trigger_seed import NoCompatibleTriggers
+
+        app = self.app
+        checks = self.profiles_path.with_name('checks.json')
+        document = dict(demo_document(), provenance='ootrr-scan', seed_id='test-seed', diagnostics=[])
+        with (patch('map_oot_rando.gui.prepare_seed_in_place', side_effect=NoCompatibleTriggers),
+              patch('map_oot_rando.gui.import_seed', return_value=document),
+              patch.object(app, 'run_import_task', side_effect=lambda task: app.import_events.put(task()))):
+            app.start_import('game.nup', checks, prepare=True)
+            app.poll_import()
+        self.assertEqual(app.store.seed_id, 'test-seed')
+        self.assertIn('Carte chargée', app.import_status.get())
+
     def test_search_selection_marker_update_and_filters(self):
         app = self.app
         points = [app.viewport.screen(r.project()) for r in app.visible

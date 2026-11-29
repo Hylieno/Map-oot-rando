@@ -799,6 +799,19 @@ class TriggerSeedTests(unittest.TestCase):
                 nup.return_value.read.side_effect = stock.__getitem__
                 nup_path = folder / 'fixture.nup'
                 self.assertEqual(prepare_seed(nup_path, source, output, skulltulas=True), 4)
+                native_path = f'Pack/Actor/{native}.pack.zs'
+                native_pack = sarc(raw[native_path])
+                graph_document = ainb.AINB.from_binary(graph).as_dict()
+                graph_document['Nodes'][1]['Name'] = 'DifferentPickupAction'
+                native_pack[EVENT_MEMBER] = ainb_to_binary(graph_document)
+                with patch.dict(stock, {native_path: compressor.compress(codec.build_sarc(native_pack))}):
+                    partial_output = folder / 'partial'
+                    self.assertEqual(prepare_seed(nup_path, source, partial_output, skulltulas=True), 3)
+                partial_tracking = json.loads((partial_output / 'tracking.json').read_bytes())
+                self.assertEqual(set(partial_tracking['trigger_flags']), {first, second, ground})
+                self.assertEqual(partial_tracking['pickup_preparation_skipped'],
+                                 {token: {'actor': native, 'reason': 'unsupported_pickup_graph'}})
+                self.assertNotIn(third_map, read_artifact(partial_output)[0]['files'])
                 self.assertEqual((source / 'tracking.json').read_bytes(), payload)
                 self.assertFalse((source / 'romfs' / third_map).exists())
 

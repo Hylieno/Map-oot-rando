@@ -20,7 +20,7 @@ from .model import Location, REGION_NAMES, SURFACE_MIN_Y, load_metadata, resourc
 from .state import StateStore
 from .save_profiles import SaveProfiles, local_tracker_dir
 from .save_tracking import SaveConnection, SaveUpdate, apply_save_update, collection_diagnostic
-from .trigger_seed import SEED_BACKUP, commerce_diagnostic, prepare_seed, prepare_seed_in_place
+from .trigger_seed import NoCompatibleTriggers, SEED_BACKUP, commerce_diagnostic, prepare_seed, prepare_seed_in_place
 from .scene import (BURNT_VILLAGE, CASTLE_COURT, DAMPE_ROUTES, DREAM_BATTLE_VIEWS, DREAM_SCENE_VIEWS,
                     DUNGEON_ATLAS_KEYS, DUNGEON_FLOORS,
                     FIRE_KAKARIKO_ARRIVAL, FIRE_KAKARIKO_CONTINUE, FIRE_VIEWS, FLOOR_OPTIONS,
@@ -438,7 +438,10 @@ class MapApplication:
                 if catalogue.name != 'checks.json':
                     raise ValueError('Sélectionne le fichier checks.json du mod à préparer.')
                 self.import_events.put(('progress', 'Préparation du mod sur place…'))
-                preparation = prepare_seed_in_place(nup, folder)
+                try:
+                    preparation = prepare_seed_in_place(nup, folder)
+                except NoCompatibleTriggers:
+                    preparation = (0, False)
             elif any((folder / SEED_BACKUP / name).exists() for name in ('pending.json', 'upgrade')):
                 raise ValueError('Une préparation a été interrompue. Relance l’import avec le suivi '
                                  'des déclenchements coché pour reprendre.')
@@ -489,6 +492,8 @@ class MapApplication:
                                             'Relance le jeu pour charger les changements, puis commence '
                                             'une nouvelle partie.',
                                             parent=self.root)
+                    elif preparation == (0, False):
+                        self.import_status.set('Carte chargée. Aucun signal de collecte compatible à ajouter.')
                     elif preparation is not None:
                         self.import_status.set('Mod déjà préparé.')
                     elif not self.import_status.get():

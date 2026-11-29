@@ -1,5 +1,10 @@
 # Suivi du déclenchement des checks — 28 novembre 2026
 
+Une variante inconnue de l’événement de ramassage laisse le check
+d’origine intact et la préparation continue pour les autres checks.
+Le diagnostic indique son identifiant et l’acteur de la récompense.
+Une seed sans nouveau signal compatible reste importable.
+
 Lorsqu’une seule lecture mémoire est incomplète, la carte conserve les
 collectes de la lecture précédente pour le même processus et la même
 sauvegarde. Une seconde lecture incomplète utilise la sauvegarde.

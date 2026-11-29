@@ -20,6 +20,10 @@ DODONGO_HEART_TABLE_POTS = {
 }
 
 
+class NoCompatibleTriggers(ValueError):
+    """The seed can still be imported with its native tracking indicators."""
+
+
 def trigger_flag_name(ident):
     digest = sha256(ident.encode('utf-8')).hexdigest()[:20]
     return f'RandoMap.Trigger.{digest}'
@@ -285,7 +289,7 @@ def add_private_pickup_trigger(raw, filename, collection, canonical, flag):
     return binary
 
 
-def add_world_pickup_trigger(raw, filename, flag, *, optional=False):
+def add_world_pickup_trigger(raw, filename, flag):
     """Set a flag on entry to a world reward's pickup event."""
     import ainb
     from oot_rando.patching.ap_mailbox import ainb_to_binary
@@ -298,9 +302,7 @@ def add_world_pickup_trigger(raw, filename, flag, *, optional=False):
     if (document['Version'] != 0x408 or len(commands) != 1
             or not 0 <= commands[0]['Root Node Index'] < len(nodes)
             or sum(node['Name'] == 'OneShotPouchContentPushToPouchOwnInEvent' for node in nodes) != 1):
-        if optional:
-            return None
-        raise ValueError('Graphe de ramassage de récompense inattendu.')
+        return None
     root = nodes[commands[0]['Root Node Index']]
     root_flags = root['Flags']
     root['Flags'] = [value for value in root_flags if value != 'Is Root Node']
@@ -440,7 +442,7 @@ def clone_heart_table_pot(pack, components, alias, heart_alias):
     return clone, members
 
 
-def prepare_world_pickup_resources(tracking, map_paths, read_raw, *, skulltulas=True):
+def prepare_world_pickup_resources(tracking, map_paths, read_raw, *, skulltulas=True, skipped=None):
     """Keep the placement and native reward when adding pickup or sale signals."""
     from oot_rando.formats import byml_codec
     from oot_rando.formats.byml_writer import patch_strings
@@ -555,6 +557,10 @@ def prepare_world_pickup_resources(tracking, map_paths, read_raw, *, skulltulas=
     global_ai = None
     actors = {}
 
+    def skip_reward(ident, actor, reason):
+        if skipped is not None:
+            skipped[ident] = {'actor': actor, 'reason': reason}
+
     def load_actor(actor):
         if actor not in actors:
             pack = sarc(read_raw(f'Pack/Actor/{actor}.pack.zs'))
@@ -563,7 +569,6 @@ def prepare_world_pickup_resources(tracking, map_paths, read_raw, *, skulltulas=
 
     def clone_world_reward(alias, ident, actor):
         nonlocal global_ai
-        stock = ident in stock_drops
         param = f'Actor/{actor}.engine__actor__ActorParam.bgyml'
         if actor not in originals:
             pack, components = load_actor(actor)
@@ -572,11 +577,10 @@ def prepare_world_pickup_resources(tracking, map_paths, read_raw, *, skulltulas=
             performer = byml_codec.load(pack[performer_path])['root'] if performer_path in pack else {}
             member = EVENT_MEMBER
             if performer.get('UseEventUniqueAin'):
-                root_ref = re.fullmatch(r'Work/AI/Root/Event/([A-Za-z0-9_.]+\.ain)', performer.get('EventUniqueAin', ''))
+                root_ref = re.fullmatch(r'Work/AI/Root/Event/([A-Za-z0-9_.]+\.ain)', performer.get('EventUniqueAin') or '')
                 if not root_ref:
-                    if stock:
-                        return None
-                    raise ValueError(f'Référence au ramassage inattendue pour {ident}.')
+                    skip_reward(ident, actor, 'unsupported_pickup_reference')
+                    return None
                 member = 'AI/' + root_ref[1] + 'b'
             if member in pack:
                 graph = pack[member]
@@ -584,10 +588,9 @@ def prepare_world_pickup_resources(tracking, map_paths, read_raw, *, skulltulas=
                 if global_ai is None:
                     global_ai = sarc(read_raw(EVENT_PACK))
                 graph = global_ai.get(member)
-                if graph is None and stock:
-                    return None
                 if graph is None:
-                    raise KeyError(member)
+                    skip_reward(ident, actor, 'missing_pickup_graph')
+                    return None
             pouch_ref = components.get('PouchContentRef')
             pouch_path = pack_path(pouch_ref) if pouch_ref else None
             if pouch_path not in pack:
@@ -602,8 +605,9 @@ def prepare_world_pickup_resources(tracking, map_paths, read_raw, *, skulltulas=
         pouch_param = f'Component/PouchContentParam/{alias}.game__component__PouchContentParam.bgyml'
         ai = f'AI/{filename}.ainb'
         actor_param = f'Actor/{alias}.engine__actor__ActorParam.bgyml'
-        patched = add_world_pickup_trigger(graph, filename, flags[ident], optional=stock)
+        patched = add_world_pickup_trigger(graph, filename, flags[ident])
         if patched is None:
+            skip_reward(ident, actor, 'unsupported_pickup_graph')
             return None
         clone[ai] = patched
         clone[event_param] = byml_codec.dump({'endian': '<', 'version': 7, 'root': {
@@ -715,7 +719,7 @@ def prepare_fortress_key_pickups(checks, read_raw):
         if member not in pack:
             continue
         flag = trigger_flag_name(ident)
-        patched = add_world_pickup_trigger(pack[member], None, flag, optional=True)
+        patched = add_world_pickup_trigger(pack[member], None, flag)
         if patched is not None:
             pack[member] = patched
             resources[path] = byml_codec.build_sarc(pack)
@@ -796,7 +800,7 @@ def prepare_trigger_resources(manifest, tracking, read_raw, extra_flags=None):
         resources[path] = build_sarc(pack)
 
     if not flags:
-        raise ValueError('Aucun déclencheur compatible dans cette seed.')
+        raise NoCompatibleTriggers('Aucun signal de collecte compatible à ajouter à cette seed.')
     resources[GAMEDATA] = add_saved_flags(read_raw(GAMEDATA), dict.fromkeys(set(flags.values()) | extra_saved_flags, False))
     return resources, {ident: murmur3(flag) for ident, flag in flags.items()}
 
@@ -824,6 +828,7 @@ def _prepare_files(nup_path, source, manifest, tracking, skulltulas):
         raise ValueError('Cette seed contient déjà des indicateurs de déclenchement.')
     nup = Nup(nup_path)
     files = manifest['files']
+    skipped = {}
     with nup.stream:
         compression = dictionaries(nup)
         members = effective_members(nup)
@@ -841,7 +846,7 @@ def _prepare_files(nup_path, source, manifest, tracking, skulltulas):
         map_paths = [path for path in members.keys() | files.keys()
                      if path.startswith('Banc/') and path.endswith('.bcett.byml.zs')]
         resources, templates, extra_flags, new_sizes = prepare_world_pickup_resources(
-            tracking, map_paths, read_raw, skulltulas=skulltulas)
+            tracking, map_paths, read_raw, skulltulas=skulltulas, skipped=skipped)
         key_resources, key_flags = prepare_fortress_key_pickups(tracking['checks'], read_raw)
         resources.update(key_resources)
         extra_flags.update(key_flags)
@@ -868,6 +873,8 @@ def _prepare_files(nup_path, source, manifest, tracking, skulltulas):
         else:
             encoded.update({path: recompress(raw, original(path), compression) for path, raw in existing.items()})
     tracking['trigger_flags'] = flags
+    if skipped:
+        tracking['pickup_preparation_skipped'] = skipped
     tracking['pickup_triggers'] = True
     tracking['reward_triggers'] = True
     tracking['preparation_revision'] = PREPARATION_REVISION

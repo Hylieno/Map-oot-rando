@@ -171,6 +171,8 @@ def collection_diagnostic(seed_folder, seed_id):
                 row['reason'] = 'unreadable_native_flag'
         if ident in signals.break_flags:
             row['source_destruction_signal'] = True
+        if skipped := metadata.get('pickup_preparation_skipped', {}).get(ident):
+            row['preparation_skipped'] = skipped
         result[ident] = row
         totals[row['signal']] += 1
     return {'status': 'available', 'counts': dict(totals), 'checks': result}
