@@ -854,8 +854,8 @@ class TriggerSeedTests(unittest.TestCase):
         heart_table = 'Drop/DropTable/Heart.bgyml'
         sub_table = 'Drop/DropSubTable/Heart.bgyml'
         base_heart = 'Drop/DropSubTable/BaseHeart.bgyml'
-        heart_drop = {'DropActorName': 'Work/Actor/Obj_Heart.engine__actor__ActorParam.gyml',
-                      'Type': codec.U32(ACTOR_DROP_TYPE), 'DropProbability': 67}
+        heart_drop = {'DropActorName': '', 'Type': codec.U32(1872319531), 'DropProbability': 100,
+                      'DropCreateCount': codec.U32(1), 'IsReplace': True}
         drops = {'Drop__DropTable': 'DropTable_Obj_Heart', 'Drop__DropActor': blue,
                  'DefaultDungeonRoomIndex': 5}
         pots = [{'Gyaml': pot, 'Hash': codec.U64(key), 'Dynamic': drops} for key in pot_ids]
@@ -889,14 +889,19 @@ class TriggerSeedTests(unittest.TestCase):
             aliased_drop, = (codec.load(value)['root']['Items'][0] for path, value in clone.items()
                              if path.startswith(f'Drop/DropSubTable/{alias}_'))
             heart_actor = Path(aliased_drop['DropActorName']).name.split('.')[0]
-            self.assertEqual(aliased_drop, {**heart_drop, 'DropActorName':
+            self.assertEqual(aliased_drop, {**heart_drop, 'Type': ACTOR_DROP_TYPE, 'DropActorName':
                                            f'Work/Actor/{heart_actor}.engine__actor__ActorParam.gyml'})
             for reward_alias in (heart_actor, placement['Dynamic']['Drop__DropActor']):
                 reward_pack = sarc(changed[f'Pack/Actor/{reward_alias}.pack.zs'])
                 event = ainb.AINB.from_binary(reward_pack[f'AI/{reward_alias}.event.root.ainb']).as_dict()
                 setter = next(node for node in event['Nodes'] if node['Name'] == 'OneShotSetNonStructGameDataBool')
                 self.assertEqual(setter['Parameters']['Inputs']['String'][0]['Default Value'], flags[ident])
-        pot_pack[sub_table] = byml({'Items': [{**heart_drop, 'DropActorName': 'different actor'}]})
+        explicit_heart = {**heart_drop, 'Type': codec.U32(ACTOR_DROP_TYPE),
+                          'DropActorName': 'Work/Actor/Obj_Heart.engine__actor__ActorParam.gyml'}
+        pot_raw[base_heart + '.zs'] = byml({'Items': [explicit_heart]})
+        self.assertEqual(prepare_world_pickup_resources({'checks': pot_checks}, (pot_map,), pot_raw.__getitem__)[:3],
+                         (changed, templates, flags))
+        pot_pack[sub_table] = byml({'Items': [{**heart_drop, 'Type': codec.U32(832898412)}]})
         pot_raw[pot_path] = codec.build_sarc(pot_pack)
         self.assertEqual(prepare_world_pickup_resources({'checks': pot_checks}, (pot_map,), pot_raw.__getitem__),
                          ({}, {}, {}, {}))

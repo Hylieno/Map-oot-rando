@@ -13,7 +13,9 @@ import shutil
 
 
 SEED_BACKUP = 'map-oot-rando-backup'
-PREPARATION_REVISION = 4
+PREPARATION_REVISION = 5
+# Native drop enum that selects Obj_Heart without an explicit actor reference.
+HEART_DROP_TYPE = 1872319531
 DODONGO_HEART_TABLE_POTS = {
     'DodongoCavern#pots#10493525405478862270',
     'DodongoCavern#pots#2045413023280716382',
@@ -494,16 +496,20 @@ def clone_heart_table_pot(pack, components, alias, heart_alias, read_raw):
         return None
     members = {}
     new_refs = []
+    heart_types = {
+        ('Work/Actor/Obj_Heart.engine__actor__ActorParam.gyml', ACTOR_DROP_TYPE),
+        ('', HEART_DROP_TYPE),
+    }
     for number, ref in enumerate(sub_refs):
         sub = read(ref)
         if sub is None:
             return None
         items = deepcopy(inherited(sub, 'Items')) or ()
-        if not items or any(item.get('DropActorName') != 'Work/Actor/Obj_Heart.engine__actor__ActorParam.gyml'
-                            or item.get('Type') != ACTOR_DROP_TYPE for item in items):
+        if not items or any((item.get('DropActorName'), item.get('Type')) not in heart_types for item in items):
             return None
         for item in items:
             item['DropActorName'] = f'Work/Actor/{heart_alias}.engine__actor__ActorParam.gyml'
+            item['Type'] = codec.U32(ACTOR_DROP_TYPE)
         sub['root']['Items'] = items
         new_ref = f'Work/Drop/DropSubTable/{alias}_{number}.game__drop__DropSubTable.gyml'
         new_refs.append(new_ref)
