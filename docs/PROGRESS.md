@@ -1,5 +1,18 @@
 # Suivi du déclenchement des checks — 28 novembre 2026
 
+Le dernier diagnostic fourni couvre 1 078 des 1 088 checks de la seed.
+Les dix entrées restantes sont les quatre étals de Kokiri, les quatre
+clés des cellules Gerudo et deux pots de la salle 5 de Dodongo.
+La révision 4 reprend les correctifs de stock de Kokiri, suit les
+références de butin des pots jusque dans les ressources du jeu et
+cherche les indicateurs de collecte natifs des quatre clés dans les
+scripts de leurs cellules. Le suivi des clés exige quatre indicateurs
+distincts, persistants et initialement faux. La préparation conserve
+le repli sur les événements de ramassage privés des acteurs.
+Les tests couvrent les dix entrées avec des ressources synthétiques.
+La préparation de la seed réelle et la collecte de ces checks en jeu
+restent à vérifier avec les ressources de la seed et le NUP.
+
 La préparation reconnaît le stock réduit de Kokiri masqué par
 l’indicateur de la seed et vérifie aussi la présence du marchand lié.
 Le test applique la modification OotrR puis vérifie le signal de

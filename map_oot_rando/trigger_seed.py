@@ -13,7 +13,7 @@ import shutil
 
 
 SEED_BACKUP = 'map-oot-rando-backup'
-PREPARATION_REVISION = 3
+PREPARATION_REVISION = 4
 DODONGO_HEART_TABLE_POTS = {
     'DodongoCavern#pots#10493525405478862270',
     'DodongoCavern#pots#2045413023280716382',
@@ -441,11 +441,24 @@ def clone_shop_shelf(pack, actor, alias, flag, components):
     return clone, members
 
 
-def clone_heart_table_pot(pack, components, alias, heart_alias):
+def clone_heart_table_pot(pack, components, alias, heart_alias, read_raw):
     """Clone one pot's named heart table, preserving the original loot rules."""
     from oot_rando.formats import byml_codec as codec
     from oot_rando.game.item_forms import pack_path
     from oot_rando.patching.repeatable_adapter import ACTOR_DROP_TYPE
+
+    def read(ref):
+        path = pack_path(ref) if isinstance(ref, str) else None
+        if path is None:
+            return None
+        if path in pack:
+            return codec.load(pack[path])
+        for resource in (path, path + '.zs'):
+            try:
+                return codec.load(read_raw(resource))
+            except (FileNotFoundError, KeyError):
+                continue
+        return None
 
     def inherited(document, key):
         seen = set()
@@ -454,31 +467,31 @@ def clone_heart_table_pot(pack, components, alias, heart_alias):
             if key in root:
                 return root[key]
             parent = root.get('$parent')
-            path = pack_path(parent) if isinstance(parent, str) else None
-            if path not in pack or path in seen:
+            if not isinstance(parent, str) or parent in seen:
                 return None
-            seen.add(path)
-            document = codec.load(pack[path])
+            seen.add(parent)
+            document = read(parent)
+            if document is None:
+                return None
 
-    drop_ref = components.get('DropRef')
-    drop_path = pack_path(drop_ref) if isinstance(drop_ref, str) else None
-    if drop_path not in pack:
+    drop = read(components.get('DropRef'))
+    if drop is None:
         return None
-    drop = codec.load(pack[drop_path])
     refs = inherited(drop, 'DropTableResourceList') or ()
-    tables = [(i, codec.load(pack[path])) for i, ref in enumerate(refs)
-              if (path := pack_path(ref)) in pack]
+    tables = [(i, table) for i, ref in enumerate(refs) if (table := read(ref)) is not None]
     matches = [(i, table) for i, table in tables if inherited(table, 'DropTableName') == 'DropTable_Obj_Heart']
     if len(tables) != len(refs) or len(matches) != 1:
         return None
     index, table = matches[0]
     sub_refs = inherited(table, 'SubTableList') or ()
-    if not sub_refs or any(pack_path(ref) not in pack for ref in sub_refs):
+    if not sub_refs:
         return None
     members = {}
     new_refs = []
     for number, ref in enumerate(sub_refs):
-        sub = codec.load(pack[pack_path(ref)])
+        sub = read(ref)
+        if sub is None:
+            return None
         items = deepcopy(inherited(sub, 'Items')) or ()
         if not items or any(item.get('DropActorName') != 'Work/Actor/Obj_Heart.engine__actor__ActorParam.gyml'
                             or item.get('Type') != ACTOR_DROP_TYPE for item in items):
@@ -752,7 +765,7 @@ def prepare_world_pickup_resources(tracking, map_paths, read_raw, *, skulltulas=
                 continue
             pot_alias, heart_alias = ('Obj_MapT_' + alias[-16:], 'Obj_MapH_' + alias[-16:])
             pack, components = load_actor(pot)
-            pot_pack = clone_heart_table_pot(pack, components, pot_alias, heart_alias)
+            pot_pack = clone_heart_table_pot(pack, components, pot_alias, heart_alias, read_raw)
             heart_pack = clone_world_reward(heart_alias, ident, heart) if pot_pack else None
             if pot_pack is None:
                 skip_reward(ident, pot, 'unsupported_heart_drop_table')
@@ -774,6 +787,68 @@ def prepare_world_pickup_resources(tracking, map_paths, read_raw, *, skulltulas=
         document['root'].sort(key=lambda row: row['__RowId'])
         resources[path] = byml_codec.dump(document)
     return resources, templates, {ident: flags[ident] for ident in applied}, member_sizes
+
+
+def fortress_key_collections(checks, read_raw):
+    """Resolve the distinct native pickup booleans used by the four cell scripts."""
+    import ainb
+    from oot_rando.formats.inspect_resources import Byml
+    from oot_rando.game.tracking_metadata import GAMEDATA
+    from oot_rando.patching.soul_adapter import murmur3
+
+    from .metadata import GERUDO_JAIL_KEY_ACTORS
+
+    pending = {ident for ident in GERUDO_JAIL_KEY_ACTORS.values()
+               if checks.get(ident, {}).get('logic') == 'vanilla' and not checks[ident].get('collection')}
+    if not pending:
+        return {}
+    try:
+        scene = Byml(read_raw('Banc/GerudoFortress/GerudoFortress_Adult_Static.bcett.byml.zs')).root
+        data = Byml(read_raw(GAMEDATA)).root['Data']['Bool']
+    except (KeyError, ValueError, FileNotFoundError):
+        return {}
+    flags = {int(entry['Hash']) for entry in data if entry.get('SaveFileIndex') == 0
+             and entry.get('DefaultValue') is False}
+    by_hash = {actor.get('Hash'): actor for actor in scene.get('Actors', ())}
+    result = {}
+    for (actor, placement), ident in GERUDO_JAIL_KEY_ACTORS.items():
+        groups = [group for group in scene.get('AiGroups', ()) if any(
+            ref.get('Reference') == placement for ref in group.get('References', ()))]
+        if len(groups) != 1 or by_hash.get(placement, {}).get('Gyaml') != actor:
+            return {}
+        group, = groups
+        key_copies = [by_hash.get(ref.get('Reference'), {}) for ref in group.get('References', ())]
+        if not any(copy.get('Gyaml') == actor and copy.get('Name') == 'SmallKeyForEvent_' + actor[-2:]
+                   for copy in key_copies):
+            return {}
+        logic = re.fullmatch(r'Logic/Module/[A-Za-z0-9_]+/([A-Za-z0-9_]+\.logic\.module\.ain)',
+                             group.get('Logic') or '')
+        if logic is None:
+            return {}
+        try:
+            graph = ainb.AINB.from_binary(read_raw('Logic/' + logic[1] + 'b')).as_dict()
+        except (KeyError, ValueError, FileNotFoundError):
+            return {}
+        names = set()
+        for node in graph['Nodes']:
+            if node['Name'] not in ('HoldGameDataGetBoolSimple', 'HoldGameDataGetBool',
+                                    'QueryGetNonStructGameDataBool'):
+                continue
+            inputs = node.get('Parameters', {}).get('Inputs', {}).get('String', ())
+            for param in (*inputs, *node.get('Properties', {}).get('String', ())):
+                name = param.get('Default Value')
+                if (param.get('Name') in ('GameDataNameBool', 'GameDataFullName')
+                        and param.get('Node Index', -1) == -1 and isinstance(name, str)
+                        and re.fullmatch(r'IsGet[._]SmallKey[A-Za-z0-9_.]+', name)
+                        and murmur3(name) in flags):
+                    names.add(name)
+        if len(names) != 1:
+            return {}
+        name, = names
+        result[ident] = {'type': 'bool', 'hash': str(murmur3(name))}
+    if len({ref['hash'] for ref in result.values()}) != len(GERUDO_JAIL_KEY_ACTORS):
+        return {}
+    return {ident: result[ident] for ident in pending}
 
 
 def prepare_fortress_key_pickups(checks, read_raw, *, skipped=None):
@@ -946,6 +1021,8 @@ def _prepare_files(nup_path, source, manifest, tracking, skulltulas):
                      if path.startswith('Banc/') and path.endswith('.bcett.byml.zs')]
         resources, templates, extra_flags, new_sizes = prepare_world_pickup_resources(
             tracking, map_paths, read_raw, skulltulas=skulltulas, skipped=skipped)
+        for ident, ref in fortress_key_collections(tracking['checks'], read_raw).items():
+            tracking['checks'][ident]['collection'] = ref
         key_resources, key_flags = prepare_fortress_key_pickups(tracking['checks'], read_raw, skipped=skipped)
         resources.update(key_resources)
         extra_flags.update(key_flags)

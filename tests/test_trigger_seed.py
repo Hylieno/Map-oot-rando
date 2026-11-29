@@ -12,7 +12,8 @@ import zlib
 
 from map_oot_rando.trigger_seed import (
     SEED_BACKUP, add_event_triggers, add_scrub_triggers, add_world_pickup_trigger, prepare_seed, prepare_seed_in_place,
-    prepare_fortress_key_pickups, prepare_world_pickup_resources, prepare_trigger_resources, trigger_flag_name,
+    fortress_key_collections, prepare_fortress_key_pickups, prepare_world_pickup_resources, prepare_trigger_resources,
+    trigger_flag_name,
 )
 
 
@@ -55,6 +56,55 @@ def pickup_capacity_graph(filename, collection, canonical, *, minor=False):
 @unittest.skipUnless(find_spec('oot_rando') and find_spec('evfl') and find_spec('ainb'),
                      'Pinned OotrR and binary format readers are required')
 class TriggerSeedTests(unittest.TestCase):
+    def test_fortress_uses_distinct_saved_pickup_flags_from_the_matching_cell_scripts(self):
+        from oot_rando.formats import byml_codec as codec
+        from oot_rando.game.tracking_metadata import GAMEDATA
+        from oot_rando.patching.ap_mailbox import ainb_to_binary
+        from oot_rando.patching.soul_adapter import murmur3
+        from map_oot_rando.metadata import GERUDO_JAIL_KEY_ACTORS
+
+        def byml(root):
+            return codec.dump({'endian': '<', 'version': 7, 'root': root})
+
+        def graph(name):
+            node = ainb_node(0, 'UserDefined')
+            node['Name'] = 'HoldGameDataGetBoolSimple'
+            node['Parameters']['Inputs']['String'] = [{
+                'Name': 'GameDataNameBool', 'Default Value': name, 'Node Index': -1,
+                'Output Index': 0, 'Flags': ['Uses Default'],
+            }]
+            return ainb_to_binary({
+                'Version': 0x408, 'Filename': 'Cell.logic.module', 'Category': 'Logic',
+                'Blackboard ID': 0, 'Parent Blackboard ID': 0, 'Commands': [], 'Nodes': [node],
+                'Replacement Table': [], 'Modules': [], 'Has Section 0x6C': True,
+            })
+
+        raw, actors, groups, records, checks, expected = {}, [], [], [], {}, {}
+        for index, ((actor, placement), ident) in enumerate(GERUDO_JAIL_KEY_ACTORS.items(), 1):
+            alternate = 100 + index
+            actors.extend([{'Gyaml': actor, 'Hash': codec.U64(placement)},
+                           {'Gyaml': actor, 'Hash': codec.U64(alternate), 'Name': f'SmallKeyForEvent_{index:02}'}])
+            groups.append({'Logic': f'Logic/Module/Cell/Cell{index}.logic.module.ain',
+                           'References': [{'Reference': codec.U64(key)} for key in (placement, alternate)]})
+            name = f'IsGet_SmallKey_Fixture{index}'
+            raw[f'Logic/Cell{index}.logic.module.ainb'] = graph(name)
+            key = murmur3(name)
+            records.append({'Hash': codec.U32(key), 'SaveFileIndex': 0, 'DefaultValue': False})
+            checks[ident] = {'logic': 'vanilla', 'collection': None}
+            expected[ident] = {'type': 'bool', 'hash': str(key)}
+        raw['Banc/GerudoFortress/GerudoFortress_Adult_Static.bcett.byml.zs'] = byml({
+            'Actors': actors, 'AiGroups': groups,
+        })
+        raw[GAMEDATA] = byml({'Data': {'Bool': records}})
+        self.assertEqual(fortress_key_collections(checks, raw.__getitem__), expected)
+        records[3]['DefaultValue'] = True
+        raw[GAMEDATA] = byml({'Data': {'Bool': records}})
+        self.assertEqual(fortress_key_collections(checks, raw.__getitem__), {})
+        records[3]['DefaultValue'] = False
+        raw[GAMEDATA] = byml({'Data': {'Bool': records}})
+        raw['Logic/Cell4.logic.module.ainb'] = raw['Logic/Cell1.logic.module.ainb']
+        self.assertEqual(fortress_key_collections(checks, raw.__getitem__), {})
+
     def test_pickup_instruments_only_the_command_that_can_grant_the_reward(self):
         import ainb
         from oot_rando.patching.ap_mailbox import ainb_to_binary
@@ -163,21 +213,42 @@ class TriggerSeedTests(unittest.TestCase):
 
         kokiri = KOKIRI_SHOP_MAPS[0]
         marker = 'RandoSeed.fixture'
-        original = {**shelves[0], 'Presence': {'FlagName': KOKIRI_SHOP_FLAG, 'IsNegation': False}}
-        short = {**variant, 'Presence': {'FlagName': KOKIRI_SHOP_FLAG, 'IsNegation': True}}
+        kokiri_slots = {3: 'Shop_DekuNutBundle_02', 4: 'Shop_DekuSeedBundle_01',
+                        6: 'Shop_Weapon_Shield_Deku', 7: 'Shop_DekuStick'}
+        originals, short_stock, kokiri_checks = [], [], {}
+        for slot, item in kokiri_slots.items():
+            ids = {'Gyaml': item, 'Dynamic': {'ShopItemIndex': slot}}
+            originals.append({**ids, 'Hash': codec.U64(20 + slot),
+                              'Presence': {'FlagName': KOKIRI_SHOP_FLAG, 'IsNegation': False}})
+            short_stock.append({**ids, 'Hash': codec.U64(30 + slot),
+                                'Presence': {'FlagName': KOKIRI_SHOP_FLAG, 'IsNegation': True}})
+            raw[f'Pack/Actor/{item}.pack.zs'] = codec.build_sarc({
+                f'Actor/{item}.engine__actor__ActorParam.bgyml': sarc(raw[shop_path])[actor_param],
+                info_path: byml({'RootAIRef': 'Work/AI/Root/Shop_Item_Base.root.ain'}),
+                SHOP_AI_MEMBER: graph,
+                stock: byml({'Price': 15, 'StockNum': 99}),
+            })
+            kokiri_checks[f'KokiriForest#shop#{item}#{slot}'] = {'actor': item}
+        for path in RSDB_FILES.values():
+            raw[path] = byml([{'__RowId': item} for item in kokiri_slots.values()])
         full_seller = {**seller, 'Gyaml': 'Npc_Kokiri_001_Shop_Child',
-                       'Links': [{'Name': 'ForSale', 'Dst': original['Hash']}]}
+                       'Links': [{'Name': 'ForSale', 'Dst': shelf['Hash']} for shelf in originals]}
         short_seller = {**seller, 'Gyaml': 'Npc_Kokiri_001_Shop_Child_ShortStock', 'Hash': codec.U64(15),
-                        'Presence': short['Presence'], 'Links': [{'Name': 'ForSale', 'Dst': short['Hash']}]}
-        raw[kokiri], _ = open_kokiri_shop(byml({'Actors': [full_seller, original, short_seller, short]}), marker)
-        ident = f'KokiriForest#shop#{actor}#0'
-        metadata = {'seed_marker': str(murmur3(marker)), 'checks': {ident: {'actor': actor}}}
+                        'Presence': short_stock[0]['Presence'],
+                        'Links': [{'Name': 'ForSale', 'Dst': shelf['Hash']} for shelf in short_stock]}
+        raw[kokiri], _ = open_kokiri_shop(byml({'Actors': [full_seller, *originals, short_seller, *short_stock]}),
+                                         marker)
+        metadata = {'seed_marker': str(murmur3(marker)), 'checks': kokiri_checks}
         changed, _, flags, _ = prepare_world_pickup_resources(metadata, [kokiri], raw.__getitem__)
-        self.assertEqual(flags, {ident: trigger_flag_name(ident)})
-        stock = codec.load(changed[kokiri])['root']['Actors']
-        self.assertNotEqual(stock[1]['Gyaml'], actor)
-        self.assertEqual(stock[3]['Gyaml'], actor)
-        self.assertEqual(stock[3]['Presence'], {'FlagName': marker, 'IsNegation': True})
+        self.assertEqual(flags, {ident: trigger_flag_name(ident) for ident in kokiri_checks})
+        by_hash = {placement['Hash']: placement for placement in codec.load(changed[kokiri])['root']['Actors']}
+        active_actors = {by_hash[shelf['Hash']]['Gyaml'] for shelf in originals}
+        self.assertEqual(len(active_actors), len(kokiri_slots))
+        self.assertTrue(all(actor.startswith('Shop_Map_') for actor in active_actors))
+        for shelf in short_stock:
+            hidden = by_hash[shelf['Hash']]
+            self.assertEqual(hidden['Gyaml'], shelf['Gyaml'])
+            self.assertEqual(hidden['Presence'], {'FlagName': marker, 'IsNegation': True})
         metadata['seed_marker'] = '0'
         self.assertEqual(prepare_world_pickup_resources(metadata, [kokiri], raw.__getitem__)[2], {})
 
@@ -742,6 +813,7 @@ class TriggerSeedTests(unittest.TestCase):
         drop_path = 'Component/DropParam/Pot.bgyml'
         heart_table = 'Drop/DropTable/Heart.bgyml'
         sub_table = 'Drop/DropSubTable/Heart.bgyml'
+        base_heart = 'Drop/DropSubTable/BaseHeart.bgyml'
         heart_drop = {'DropActorName': 'Work/Actor/Obj_Heart.engine__actor__ActorParam.gyml',
                       'Type': codec.U32(ACTOR_DROP_TYPE), 'DropProbability': 67}
         drops = {'Drop__DropTable': 'DropTable_Obj_Heart', 'Drop__DropActor': blue,
@@ -751,13 +823,13 @@ class TriggerSeedTests(unittest.TestCase):
                     drop_path: byml({'$parent': '?Component/DropParam/BasePot.bgyml'}),
                     'Component/DropParam/BasePot.bgyml': byml({'DropTableResourceList': ['?' + heart_table]}),
                     heart_table: byml({'DropTableName': 'DropTable_Obj_Heart', 'SubTableList': ['?' + sub_table]}),
-                    sub_table: byml({'$parent': '?Drop/DropSubTable/BaseHeart.bgyml'}),
-                    'Drop/DropSubTable/BaseHeart.bgyml': byml({'Items': [heart_drop]}),
+                    sub_table: byml({'$parent': '?' + base_heart}),
                     'AI/Pot.root.ainb': b'original pot behavior'}
         blue_pack = sarc(raw['Pack/Actor/Obj_Heart.pack.zs'])
         blue_pack[f'Actor/{blue}.engine__actor__ActorParam.bgyml'] = blue_pack.pop(
             'Actor/Obj_Heart.engine__actor__ActorParam.bgyml')
         pot_raw = {**raw, pot_map: byml({'Actors': pots}), pot_path: codec.build_sarc(pot_pack),
+                   base_heart + '.zs': byml({'Items': [heart_drop]}),
                    f'Pack/Actor/{blue}.pack.zs': codec.build_sarc(blue_pack)}
         for path in RSDB_FILES.values():
             pot_raw[path] = byml([*codec.load(raw[path])['root'], {'__RowId': pot}, {'__RowId': blue}])
@@ -765,6 +837,7 @@ class TriggerSeedTests(unittest.TestCase):
             {'checks': pot_checks}, (pot_map,), pot_raw.__getitem__)
         self.assertEqual(flags, {ident: trigger_flag_name(ident) for ident in pot_checks})
         self.assertEqual(len(templates), 6)
+        self.assertNotIn(base_heart + '.zs', changed)
         placements = codec.load(changed[pot_map])['root']['Actors']
         for ident, placement in zip(pot_checks, placements):
             alias = placement['Gyaml']
@@ -772,7 +845,7 @@ class TriggerSeedTests(unittest.TestCase):
             self.assertEqual(placement['Dynamic']['DefaultDungeonRoomIndex'], 5)
             clone = sarc(changed[f'Pack/Actor/{alias}.pack.zs'])
             self.assertEqual(clone['AI/Pot.root.ainb'], pot_pack['AI/Pot.root.ainb'])
-            self.assertEqual(clone['Drop/DropSubTable/BaseHeart.bgyml'], pot_pack['Drop/DropSubTable/BaseHeart.bgyml'])
+            self.assertNotIn(base_heart, clone)
             aliased_drop, = (codec.load(value)['root']['Items'][0] for path, value in clone.items()
                              if path.startswith(f'Drop/DropSubTable/{alias}_'))
             heart_actor = Path(aliased_drop['DropActorName']).name.split('.')[0]
