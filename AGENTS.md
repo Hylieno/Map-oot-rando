@@ -14,6 +14,18 @@ The first supported region MUST be Kokiri Forest. Expand to other regions only a
 
 The map must display actual randomized check locations and reflect the same accessibility and completion states as the existing OotrR tracker.
 
+## `!update`
+
+Treat a user message consisting of `!update` (ignoring surrounding whitespace) as an explicit request to start a Codex goal in this chat. Before investigating, use the Codex Goals tool to set an objective to check Map-oot-rando against the latest stable release of `Mozencaz/OotrR`, implement every change required for compatibility, and verify the result. The goal is complete when the release has been checked and either the necessary fixes are implemented and verified or the checks show that no changes are needed. If the Goals tool is unavailable, carry out the workflow and mention that the goal could not be registered.
+
+1. Identify the latest stable release from the official [OotrR releases](https://github.com/Mozencaz/OotrR/releases) and resolve its tag to a commit. Read the release notes and compare its source with the revision pinned in `map_oot_rando/model.py` and `.github/workflows/windows.yml`.
+2. Check the integration points affected by the release. Start with seed import and mod preparation, map data and check IDs, save and live-memory tracking, and Windows packaging. Preserve existing seed and map compatibility where supported.
+3. Implement all compatibility fixes. If the application needs to adopt a new pinned revision, keep the runtime, Windows build, and documented checkout revision in sync. If the existing integration works with the release as is, leave the application unchanged.
+4. Run the relevant checks against the target release, including tests that exercise the actual upstream integration. Review the resulting diff. Report any checks you could not run, such as real-game or Windows checks, and any blocker that leaves compatibility unresolved.
+5. Once the goal is complete, close it and give the user a short summary in their language. Include the OotrR version, the outcome, and the checks run. If this workflow produced changes, ask whether the user wants those changes committed. If it produced no changes, report that and finish.
+
+For `!update`, wait for explicit approval before committing any changes, including checkpoints. This takes precedence over the milestone and checkpoint commit instructions below. Leave any resulting changes in the working tree for review.
+
 ## Repository and Git safety
 
 - Inspect the repository, branches, and existing conventions before modifying files.
