@@ -180,8 +180,6 @@
   être produit localement à partir d'un scan validé.
 - Tests synthétiques exclusivement à ce stade. Aucun fichier propriétaire distribué.
 - Pas de workflow de build Windows avant application fonctionnelle.
-- Phase bornée audit + socle : quota Plus non observable. Vérification utilisateur
-  requise avant une nouvelle phase importante, conformément à AGENTS.md.
 
 - Deuxième phase autorisée par « Go » : interface et simulation testées.
 - Le mode par défaut est explicitement synthétique ; aucun décor présenté comme
