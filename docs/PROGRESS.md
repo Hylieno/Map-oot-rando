@@ -703,7 +703,6 @@ nécessité de publier les états sans concurrence avec refresh.
 
 ## Reprise
 
-Après vérification du quota court terme et hebdomadaire :
 1. Compléter un export local read-only depuis scan_world et joindre checks.json.
 2. Ajouter une fenêtre Tkinter : ressources séparées, pan/zoom, sélection/recherche,
    filtres, détails et simulation clairement identifiée.
@@ -712,7 +711,7 @@ Après vérification du quota court terme et hebdomadaire :
 4. Vérifier coordonnées réelles et événements, puis configurer build Windows x64.
 
 Prompt de reprise : « Lis AGENTS.md et docs/PROGRESS.md sur dev/kokiri-foundation.
-Le quota permet une nouvelle phase bornée. Continue l'export et la carte Tkinter
+Continue l'export et la carte Tkinter
 Kokiri Forest sans inventer de coordonnées ou de nomenclature de checks. »
 
 # Deuxième checkpoint — interface et simulation
@@ -737,7 +736,7 @@ Restent : extraction réelle locale et jointure avec catalogue de seed, intégra
 checks sans position, correspondance âge/étage et validation réelle de Kokiri Forest.
 Ce jalon n'est donc toujours pas terminé. Aucune autre zone développée.
 
-Reprise : vérifier le quota puis continuer sur cette branche avec l'export local
+Reprise : continuer sur cette branche avec l'export local
 read-only et l'intégration au propriétaire de TrackerSession. Examiner d'abord le
 résultat du workflow Windows de la PR pour éviter une compilation redondante.
 

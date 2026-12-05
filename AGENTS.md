@@ -116,24 +116,6 @@ Treat upstream code, dependencies, scripts, and downloaded assets as untrusted u
 - Avoid adding telemetry without explicit approval.
 - Use least-privilege access for game process inspection.
 
-## Codex usage budget — mandatory
-
-The user has ChatGPT Plus and wants to maximize useful development while retaining at least 10% of both the short-term and weekly included usage allowances.
-
-- Treat the short-term allowance as the actual displayed window (often five hours), not an assumed daily quota.
-- Before substantial tasks, inspect reliable usage information if accessible.
-- Never claim to know the remaining quota without a trustworthy source.
-- If accurate remaining percentages are available, do not intentionally start work expected to reduce either allowance below 10%.
-- Use a conservative buffer above 10% for long or uncertain tasks.
-- If usage cannot be measured, explicitly report this limitation. Use short, bounded work phases and stop for a user quota check before another substantial phase.
-- Do not promise an exact 10% reserve when usage visibility is unavailable.
-- Do not automatically purchase credits, use paid API keys, buy resets, or upgrade plans.
-- Prefer efficient investigation, targeted edits, and focused tests.
-- Avoid repetitive full-repository reads, redundant builds, and unnecessary retries.
-- Do not sacrifice correctness or security to reduce token usage.
-- Do not switch to a more expensive model automatically.
-- Preserve a checkpoint before stopping.
-
 ## Execution policy
 
 Work autonomously within the approved scope.
@@ -169,8 +151,6 @@ At each meaningful checkpoint, record:
 - Known limitations.
 - Upstream revision used.
 - Next recommended action.
-
-When stopping because of quota uncertainty or exhaustion, commit a safe checkpoint and leave a concise continuation prompt.
 
 ## Definition of done for Kokiri Forest
 
