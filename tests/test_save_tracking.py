@@ -8,7 +8,8 @@ import tempfile
 import unittest
 
 from map_oot_rando.save_tracking import (
-    LEGACY_WORLD_FINGERPRINT, SaveConnection, apply_save_update, collection_diagnostic, kakariko_variant,
+    LEGACY_WORLD_FINGERPRINT, OOTRR_085_WORLD_FINGERPRINT, SaveConnection, apply_save_update,
+    collection_diagnostic, kakariko_variant,
 )
 from map_oot_rando.state import StateStore
 
@@ -24,7 +25,7 @@ class VillageVariantTests(unittest.TestCase):
 
 
 def write_seed(root, *, legacy_world=False, app_version=None, generator_version=None, open_forest=False, source_rewards=None,
-               songs=None, castle_skip=False):
+               songs=None, castle_skip=False, world_fingerprint=None):
     from oot_rando.patching.randomize_kokiri import BUILD, TITLE
     from oot_rando.randomizer.randomizer_core import (
         ADAPTER_VERSION, GENERATOR_VERSION, Settings, settings_identity,
@@ -40,7 +41,8 @@ def write_seed(root, *, legacy_world=False, app_version=None, generator_version=
     impa = 'ap#Kak Impas House Freestanding PoH'
     checks = [{'id': ident, 'name': ident, 'region': 'Kokiri Forest'} for ident in ('test', chest, impa)]
     tracking = dict(schema_version=1, seed_id=seed_id, seed_marker='100', inventory=[{'item': 'Bomb Bag', 'hash': '101'}],
-                    logic_world_sha256=LEGACY_WORLD_FINGERPRINT if legacy_world else World().fingerprint(),
+                    logic_world_sha256=world_fingerprint or (
+                        LEGACY_WORLD_FINGERPRINT if legacy_world else World().fingerprint()),
                     logic={'settings': {'open_forest': 'open'} if open_forest else {}, 'exits': [], 'virtual': {},
                            'locations': {'KF Kokiri Sword Chest': ['Bomb Bag']}},
                     known_bool64=['42'], checks={'test': {
@@ -299,22 +301,57 @@ class SaveTrackingTests(unittest.TestCase):
                 self.assertEqual(update.states[fairy], 'unknown')
                 self.assertEqual(session.refresh().states[malon], 'unknown')
 
-    def test_preserves_both_logic_versions_independent_of_the_app_release(self):
+    def test_preserves_logic_versions_independent_of_the_app_release(self):
         from oot_rando.logic.world import World
 
         ident = 'ap#KF Kokiri Sword Chest'
         runtime_fingerprint = World().fingerprint()
-        for legacy in (True, False):
-            with self.subTest(legacy=legacy), tempfile.TemporaryDirectory() as directory:
+        for fingerprint in (LEGACY_WORLD_FINGERPRINT, OOTRR_085_WORLD_FINGERPRINT, runtime_fingerprint):
+            with self.subTest(fingerprint=fingerprint), tempfile.TemporaryDirectory() as directory:
                 folder = Path(directory)
                 save = folder / 'progress.sav'
-                store = StateStore(write_seed(folder, legacy_world=legacy, app_version='0.8.99'), [ident])
+                store = StateStore(write_seed(folder, world_fingerprint=fingerprint, app_version='0.8.99'), [ident])
                 write_save(save)
                 session = SaveConnection(folder, save, store, manual_dir=folder / 'manual')
                 self.assertEqual(session.refresh().states[ident], 'blocked')
                 write_save(save, bombs=True)
                 self.assertEqual(session.refresh().states[ident], 'available')
                 self.assertEqual(World().fingerprint(), runtime_fingerprint)
+
+    def test_historical_big_poe_counts_keep_seed_identity_and_resource_validation(self):
+        from oot_rando.randomizer.randomizer_core import Settings
+
+        from map_oot_rando.seed_artifact import read_artifact
+
+        for count in (1, 5):
+            with self.subTest(count=count), tempfile.TemporaryDirectory() as directory:
+                folder = Path(directory)
+                write_seed(folder, generator_version='0.12.23', world_fingerprint=OOTRR_085_WORLD_FINGERPRINT)
+                manifest_path = folder / 'manifest.json'
+                tracking_path = folder / 'tracking.json'
+                catalogue_path = folder / 'checks.json'
+                manifest = json.loads(manifest_path.read_bytes())
+                settings = Settings('Synthetic Kokiri test', randomize_chests=False, full={}).to_dict()
+                settings['full']['big_poe_count'] = count
+                identity = dict(generator='0.12.23', adapter=manifest['adapter_version'], settings=settings)
+                encoded = json.dumps(identity, ensure_ascii=False, sort_keys=True, separators=(',', ':')).encode('utf-8')
+                seed_id = hashlib.sha256(encoded).hexdigest()
+                tracking = dict(json.loads(tracking_path.read_bytes()), seed_id=seed_id)
+                payload = json.dumps(tracking).encode()
+                tracking_path.write_bytes(payload)
+                catalogue = dict(json.loads(catalogue_path.read_bytes()), seed_id=seed_id)
+                catalogue_path.write_text(json.dumps(catalogue), encoding='utf-8')
+                manifest.update(seed_id=seed_id, settings=settings, tracking={'sha256': hashlib.sha256(payload).hexdigest()})
+                manifest_path.write_text(json.dumps(manifest), encoding='utf-8')
+
+                self.assertEqual(read_artifact(folder)[0]['seed_id'], seed_id)
+                save = folder / 'progress.sav'
+                write_save(save, collected=True)
+                connection = SaveConnection(folder, save, StateStore(seed_id, ['test']), manual_dir=folder / 'manual')
+                self.assertEqual(connection.refresh().states['test'], 'completed')
+                (folder / 'romfs' / 'fixture').write_bytes(b'modified')
+                with self.assertRaisesRegex(ValueError, 'Modified or incomplete resource'):
+                    read_artifact(folder)
 
     def test_legacy_seed_keeps_the_original_approach_to_impas_house(self):
         from oot_rando.logic.world import World

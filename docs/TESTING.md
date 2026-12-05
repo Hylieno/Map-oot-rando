@@ -1,5 +1,20 @@
 # Validation
 
+## OotrR v0.8.7
+
+Les 190 tests de Map-oot-rando passent sous Linux avec Tk sur un écran
+Xvfb à 72 DPI. Ils couvrent la préparation du mod, les coordonnées et
+étages importés du catalogue, les identités des anciennes seeds, la lecture
+de sauvegardes synthétiques et les mises à jour mémoire simulées.
+L’export CLI a importé les cinq checks du NUP synthétique. Sous Linux,
+l’exécutable PyInstaller a également réussi les vérifications d’import,
+d’ouverture de carte et de suivi. Le workflow embarque le module
+`PIL._tkinter_finder`, chargé dynamiquement à l’affichage des images.
+
+Sur les 77 tests ciblés d’OotrR, 68 passent et 9 nécessitent un NUP du jeu.
+Le workflow Windows et la lecture de la mémoire d’une partie active
+restent à valider.
+
 Le catalogue 0.8.4 fourni contient 434 checks dont l’indicateur natif de
 destruction est connu, ainsi que trois chansons et la récompense de
 Darunia dont l’événement est identifiable.

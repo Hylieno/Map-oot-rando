@@ -15,7 +15,10 @@ if __name__ == '__main__':
         from oot_rando.game.check_names import entry_label
         from oot_rando.logic.world import World
         from oot_rando.tracker.auto_tracker import TrackerSession
+        from oot_rando.tracker.check_twins import Twins
+        from map_oot_rando.save_tracking import LEGACY_REMAKE
         assert World().fingerprint()
+        assert LEGACY_REMAKE.is_file() and Twins().names
         assert entry_label({'variants': [{'label': 'KF_midos_house_chest_1'}]}) == 'KF Mido House Chest 1'
         document = import_seed(Path(sys.argv[2]), Path(sys.argv[3]))
         checks = [(row.id, row.position, location_view(row)) for row in load_metadata(document)]

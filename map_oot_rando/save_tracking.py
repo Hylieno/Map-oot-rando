@@ -2,6 +2,7 @@
 from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime, timezone
+import json
 from pathlib import Path
 import struct
 from types import FunctionType
@@ -10,10 +11,13 @@ from .link_position import LinkPosition, read_link_position
 from .metadata import CATALOGUE_PLACEMENT_ALIASES, CRATER_CHILD_SKULLTULAS
 from .save_discovery import SaveDirectory
 from .save_profiles import local_tracker_dir
+from .seed_artifact import read_artifact
 from .state import tracker_states
 from .trigger_seed import event_collection_hooks, trigger_flag_name
 
 LEGACY_WORLD_FINGERPRINT = '9320b6448b1fb4af4bce35da746e3b593e4dd2c460ac1169d511723a312101e5'
+OOTRR_085_WORLD_FINGERPRINT = '69aeb96ae9130caa7c62334be1b5b5286d031e2e12039e82022e28784ad61cb8'
+LEGACY_REMAKE = Path(__file__).with_name('assets') / 'legacy-ootrr' / 'remake.json'
 BREAKABLE_SOURCES = {
     'beehives': ('Obj_Kokiri_Beehive_',),
     'bushes': ('Obj_Plant_Grass_',),
@@ -137,9 +141,7 @@ def collection_signals(metadata, catalogue_ids):
 
 def collection_diagnostic(seed_folder, seed_id):
     """Describe available signals without reading save data or game memory."""
-    import json
     from hashlib import sha256
-    from oot_rando.randomizer.artifact import read_artifact
 
     manifest, catalogue = read_artifact(seed_folder)
     if manifest['seed_id'] != seed_id or not manifest.get('tracking'):
@@ -181,6 +183,7 @@ def collection_diagnostic(seed_folder, seed_id):
 class SaveConnection:
     def __init__(self, seed_folder, save_path, store, *, preferred_save=None, manual_dir=None, live_factory=None):
         from oot_rando.tracker.auto_tracker import TrackerSession
+        from oot_rando.tracker import check_twins
         from oot_rando.tracker.manual_tracker import ManualTracker
         from oot_rando.tracker.live_memory import LiveGameData, SEQUENCE_IS_CHILDHOOD
         from oot_rando.formats.save_file import load_snapshot
@@ -189,6 +192,11 @@ class SaveConnection:
 
         medallions = tuple(murmur3(name) for name in KAKARIKO_MEDALS)
         story_played = murmur3('HavePlayedEvent.Dm_Kakariko_0030')
+        # Use the compatibility reader for this session without patching OotrR.
+        initialize_session = TrackerSession.__init__
+        initialize_map_session = FunctionType(initialize_session.__code__,
+                                              dict(initialize_session.__globals__, read_artifact=read_artifact),
+                                              argdefs=initialize_session.__defaults__)
 
         class MapSession(TrackerSession):
             # Reuse the accepted snapshot rather than reading progress.sav
@@ -200,6 +208,11 @@ class SaveConnection:
             native_pickups = frozenset()
             last_live_checks = None
             carried_live_checks = False
+
+            def __init__(self, directory, slot):
+                initialize_map_session(self, directory, slot)
+                paired = check_twins.merge(self.checks, check_twins.Twins().find(self.checks))
+                self.twins = {row['id']: row['twin'] for row in check_twins.same_rule(paired) if row.get('twin')}
 
             def _merge_live(self, snapshot, marker):
                 self.carried_live_checks = False
@@ -246,8 +259,9 @@ class SaveConnection:
                 return super()._collected(ref, snapshot, metadata)
 
             def _get_logic(self):
+                fingerprint = (self.metadata or {}).get('logic_world_sha256')
                 if (self._logic is not None or self._logic_error
-                        or self.metadata.get('logic_world_sha256') != LEGACY_WORLD_FINGERPRINT
+                        or fingerprint not in (LEGACY_WORLD_FINGERPRINT, OOTRR_085_WORLD_FINGERPRINT)
                         or not (graph := self.metadata.get('logic'))):
                     return super()._get_logic()
                 from oot_rando.logic.rules import Logic
@@ -255,11 +269,13 @@ class SaveConnection:
 
                 try:
                     world = World()
-                    # The current base tables and evaluator are identical to 0.8.0.
-                    # Revert the two remake rules on this seed's private world.
-                    world.remake['exit_rules'].pop('Kakariko Village -> Kak Impas Ledge', None)
-                    world.remake['events'].pop('GC Woods Warp', None)
-                    if world.fingerprint() != LEGACY_WORLD_FINGERPRINT:
+                    # The base tables are shared. The older releases differ
+                    # in the remake tables and, for 0.8.0, these two rules.
+                    world.remake = json.loads(LEGACY_REMAKE.read_text(encoding='utf-8'))
+                    if fingerprint == LEGACY_WORLD_FINGERPRINT:
+                        world.remake['exit_rules'].pop('Kakariko Village -> Kak Impas Ledge', None)
+                        world.remake['events'].pop('GC Woods Warp', None)
+                    if world.fingerprint() != fingerprint:
                         return super()._get_logic()
                     exits = {(a, b): set(items) for a, b, items in graph['exits']}
                     # OotrR's constructor reads three module-level tables.
@@ -269,12 +285,15 @@ class SaveConnection:
                     tables = dict(initialize.__globals__,
                                   REMAKE_EXIT_RULES=world.remake['exit_rules'],
                                   REMAKE_LOCATION_RULES=world.remake['location_rules'],
-                                  REMAKE_LOCATION_REGIONS=world.remake['location_regions'])
+                                  REMAKE_LOCATION_REGIONS={name: tuple(move) for name, move
+                                                           in world.remake['location_regions'].items()})
                     initialize_legacy = FunctionType(initialize.__code__, tables,
                                                      argdefs=initialize.__defaults__)
                     logic = Logic.__new__(Logic)
                     initialize_legacy(logic, world, graph['settings'], exits, graph['locations'])
                     logic.virtual = graph['virtual']
+                    self._fixed = self.fixed_items(world, logic)
+                    self._earned = self.earned_items(world, self._fixed)
                     self._logic = logic
                 except (OSError, ValueError, KeyError, ImportError) as error:
                     self._logic_error = str(error)
@@ -296,7 +315,7 @@ class SaveConnection:
                 return super()._availability(snapshot, metadata)
 
         path = Path(save_path).resolve()
-        self.session = MapSession(seed_folder, str(path), live=None)
+        self.session = MapSession(seed_folder, str(path))
         if self.session.seed_id != store.seed_id:
             raise ValueError('Ce dossier de seed ne correspond pas à la carte.')
         if not self.session.metadata or not self.session.metadata.get('seed_marker'):
