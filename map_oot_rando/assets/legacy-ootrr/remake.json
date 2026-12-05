@@ -1,0 +1,104 @@
+{
+  "location_rules": {
+    "Graveyard GS Wall": "is_adult and can_use(Hookshot) and at_night",
+    "HF Deku Scrub Grotto": "is_adult and can_stun_deku",
+    "Links Pocket": "Time_Travel",
+    "LW Gift from Saria": "Deku_Tree_Clear",
+    "LW Near Shortcuts Grotto Chest": "is_adult and at('Lost Woods', can_plant_bean)",
+    "Market Lost Dog": "is_child and at_night",
+    "Song from Malon": "is_child and 'Met Zelda' and Ocarina and at_day",
+    "LLR Talons Chickens": "is_child and at_day and 'Met Zelda'",
+    "Song from Saria": "is_child and 'Kakariko Village Gate Open' and at('GC Darunias Chamber', is_child)",
+    "Song from Ocarina of Time": "is_child and has_all_stones and 'Met Zelda'",
+    "Master Sword Pedestal": "True",
+    "DMT Freestanding PoH": "is_adult and here(can_plant_bean and (plant_beans or has_explosives or Progressive_Strength_Upgrade))",
+    "Gerudo Training Ground Heavy Block First Chest": "can_use(Bow) or can_use(Slingshot)",
+    "GC Maze Center Chest": "can_blast_or_smash",
+    "GC Maze Right Chest": "can_blast_or_smash",
+    "LH Sun": "'Water Temple Clear' and can_use(Bow)",
+    "Big Poe Kill": "can_ride_epona and Bow and has_bottle and can_use(Hookshot)",
+    "Colossus Great Fairy Reward": "can_play(Zeldas_Lullaby) and Progressive_Wallet",
+    "OGC Great Fairy Reward": "can_play(Zeldas_Lullaby) and Progressive_Wallet",
+    "Sheik at Temple": "is_adult and Forest_Medallion",
+    "Sheik in Kakariko": "is_adult and Forest_Medallion and Fire_Medallion and Water_Medallion",
+    "ToT Light Arrows Cutscene": "is_adult and can_trigger_lacs"
+  },
+  "location_regions": {
+    "LW Near Shortcuts Grotto Chest": [
+      "LW Near Shortcuts Grotto",
+      "Lost Woods"
+    ]
+  },
+  "exit_rules": {
+    "Market -> Market Bazaar": "is_child",
+    "Market -> Market Mask Shop": "is_child",
+    "Market -> Market Shooting Gallery": "is_child",
+    "Market -> Market Potion Shop": "is_child",
+    "Market -> Market Treasure Chest Game": "is_child",
+    "Market Back Alley -> Market Bombchu Shop": "True",
+    "Kakariko Village -> Kak Bazaar": "is_adult",
+    "Kakariko Village -> Kak Shooting Gallery": "is_adult",
+    "Kakariko Village -> Kak Potion Shop Front": "True",
+    "Kak Backyard -> Kak Potion Shop Back": "is_adult",
+    "Lost Woods -> Zora River": "can_dive or can_use(Iron_Boots)",
+    "GC Woods Warp -> Goron City": "'GC Woods Warp Open'",
+    "Death Mountain Summit -> DMC Upper Local": "is_adult",
+    "Bolero of Fire Warp -> DMC Central Local": "is_adult",
+    "Root -> HC Garden Locations": "shuffle_child_trade == 'skip_child_zelda' or skip_child_zelda",
+    "ZR Front -> Zora River": "can_blast_or_smash",
+    "Ganons Castle Grounds -> Ganons Castle Lobby": "(can_build_rainbow_bridge or (bridge == 'vanilla' and Shadow_Medallion and Spirit_Medallion)) and at_dampe_time",
+    "Kakariko Village -> Kak Impas Ledge": "is_adult and logic_visible_collisions",
+    "SFM Entryway -> SFM Wolfos Grotto": "can_open_storm_grotto"
+  },
+  "events": {
+    "GC Woods Warp": {
+      "GC Woods Warp Open": "can_blast_or_smash"
+    },
+    "Hyrule Field": {
+      "HF Fairy Memory Chest": "is_child and at('Hyrule Field', is_adult)"
+    },
+    "HC Garden Locations": {
+      "Met Zelda": "is_child"
+    },
+    "Kakariko Village": {
+      "Cojiro Access": "is_adult and at_day and 'Wake Up Adult Talon'"
+    },
+    "King Dodongo Boss Room": {
+      "Dodongos Cavern Clear": "((can_use(Megaton_Hammer) and logic_dc_hammer_floor) or has_explosives or king_dodongo_shortcuts) and (((Bombs or Progressive_Strength_Upgrade) and can_jumpslash) or deadly_bonks == 'ohko')"
+    },
+    "Phantom Ganon Boss Room": {
+      "Forest Temple Clear": "can_use(Hookshot) or can_use(Bow) or (can_use(Slingshot) and Kokiri_Sword)"
+    },
+    "Volvagia Boss Room": {
+      "Fire Temple Clear": "can_use(Goron_Tunic) and can_use(Megaton_Hammer)"
+    },
+    "Bongo Bongo Boss Room": {
+      "Shadow Temple Clear": "(Kokiri_Sword or is_adult) and (can_use(Hookshot) or can_use(Bow) or can_use(Slingshot) or logic_shadow_bongo) and (can_use(Lens_of_Truth) or logic_lens_bongo)"
+    },
+    "Twinrova Boss Room": {
+      "Spirit Temple Clear": "can_use(Mirror_Shield)"
+    },
+    "Kak Windmill": {
+      "Kak Windmill Heart Piece": "is_adult and can_use(Hookshot)"
+    },
+    "Kak Impas House Back": {
+      "Kak Impas House Heart Piece": "True"
+    },
+    "Goron City": {
+      "GC Lower Ledge Chests": "can_use(Hookshot)",
+      "GC Hammer Rock Chest": "can_use(Megaton_Hammer)",
+      "GC Maze Rocks": "can_blast_or_smash",
+      "GC Silver Rock Chest": "can_use(Silver_Gauntlets)"
+    },
+    "Lon Lon Ranch": {
+      "LLR Ruins Hookshot Chest": "can_use(Hookshot)"
+    },
+    "Market Mask Shop": {
+      "Skull Mask": "'Kakariko Village Gate Open' and (complete_mask_quest or at('Kakariko Village', is_child))"
+    }
+  },
+  "location_vanilla": {
+    "DMT Great Fairy Reward": "Dins Fire",
+    "HC Great Fairy Reward": "Magic Meter"
+  }
+}

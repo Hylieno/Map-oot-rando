@@ -1,5 +1,17 @@
 # Architecture et audit initial
 
+OotrR v0.8.7 fournit les coordonnées `places` et, pour certains
+Skulltulas, l’identifiant de l’acteur dans `spot_id`. L’import vérifie
+ces coordonnées dans le NUP local pour les placements que le scan n’a
+pas résolus. Un `spot_id` vérifié permet aussi de lire l’étage dans
+`MapParam`. Le suivi reprend les associations d’OotrR pour partager
+l’accessibilité entre les checks qui désignent le même emplacement.
+
+Le tracker sélectionne les règles par l’empreinte de la seed. Les tables
+historiques d’OotrR v0.8.5 sont fournies sous licence MIT avec le portable.
+La couche de compatibilité conserve aussi l’identité des manifests dont
+l’ancien seuil de Big Poes est normalisé par OotrR v0.8.7.
+
 La barre de navigation mesure l’espace disponible après les commandes
 de carte et d’étage. Si les destinations ne tiennent plus, un menu
 reprend les mêmes actions. Il passe à la ligne quand la place l’exige.

@@ -1,5 +1,9 @@
 # Décisions
 
+- Compatibilité OotrR. L’empreinte du graphe détermine le jeu de règles
+  utilisé pour la seed. Chaque session charge ses tables historiques
+  séparément, avec validation de leur empreinte.
+
 - Caverne de glace. L’entrée principale et le passage secondaire
   ont chacun leur marqueur et leur point d’arrivée dans la vue adulte.
 

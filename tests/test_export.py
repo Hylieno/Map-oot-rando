@@ -1,11 +1,13 @@
 import json
+from importlib.util import find_spec
 from pathlib import Path
+from runpy import run_path
 import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 
-from map_oot_rando.export import main
+from map_oot_rando.export import import_seed, main
 from map_oot_rando.metadata import (add_dungeon_rooms, add_native_dungeon_floors, add_surface_entrances, bind_catalogue,
                                    event_check_rows, export_scan, placed_check_rows)
 from map_oot_rando.model import load_metadata, select
@@ -384,6 +386,33 @@ class ExportTests(unittest.TestCase):
                     main()
                 scan.assert_called_once()
                 self.assertEqual(output.read_bytes(), payload)
+
+    @unittest.skipUnless(find_spec('oot_rando') and find_spec('ainb'), 'OotrR scanner dependencies unavailable')
+    def test_import_resolves_catalogue_skulltula_spot_and_checks_its_actor(self):
+        from oot_rando.game.map_places import attach_spots
+        fixture = Path(__file__).resolve().parents[1] / 'packaging' / 'import_fixture.py'
+        write_fixture = run_path(str(fixture))['write_fixture']
+
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            write_fixture(directory)
+            checks = directory / 'checks.json'
+            catalogue = json.loads(checks.read_bytes())
+            row = catalogue['checks'][-1]
+            row.update(id='ap#WT GS River', zone='WaterTemple')
+            spot = dict(id='WaterTemple#gs#988', folder='WaterTemple', candidates=['WT GS River'],
+                        map='WaterTemple', area='WaterTemple', age=None, x=50, y=120, z=-13.5)
+            self.assertEqual(attach_spots([row], [spot]), [])
+            checks.write_text(json.dumps(catalogue), encoding='utf-8')
+            locations = load_metadata(import_seed(directory / 'synthetic.nup', checks))
+            check = next(location for location in locations if location.id == row['id'])
+            self.assertEqual((check.position, check.dungeon_floor), ((50, 120, -13.5), -1))
+
+            row['spot_id'] = 'WaterTemple#gs#987'
+            row['places'][0].update(x=55.5, y=119, z=-9.5)
+            checks.write_text(json.dumps(catalogue), encoding='utf-8')
+            locations = load_metadata(import_seed(directory / 'synthetic.nup', checks))
+            self.assertIsNone(next(location for location in locations if location.id == row['id']).position)
 
     def test_import_keeps_multiple_positions_of_one_check_in_one_resource(self):
         group = self.groups['KokiriForest#123']

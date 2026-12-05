@@ -11,6 +11,8 @@ import os
 import re
 import shutil
 
+from .seed_artifact import read_artifact
+
 
 SEED_BACKUP = 'map-oot-rando-backup'
 PREPARATION_REVISION = 5
@@ -992,8 +994,6 @@ def prepare_trigger_resources(manifest, tracking, read_raw, extra_flags=None):
 
 
 def _seed_metadata(source):
-    from oot_rando.randomizer.artifact import read_artifact
-
     manifest, _ = read_artifact(source)
     return manifest, json.loads((source / 'tracking.json').read_bytes()) if manifest.get('tracking') else {}
 
@@ -1089,8 +1089,6 @@ def _prepare_files(nup_path, source, manifest, tracking, skulltulas):
 
 def prepare_seed(nup_path, source, output, skulltulas=False):
     """Copy the mod with its tracking metadata and adjusted resource checksums."""
-    from oot_rando.randomizer.artifact import read_artifact
-
     source, output = Path(source).resolve(), Path(output).absolute()
     if output.exists() or output.is_symlink() or output.resolve().is_relative_to(source):
         raise ValueError('Choisis un nouveau dossier de sortie hors de la seed d’origine.')
@@ -1161,8 +1159,6 @@ def _rollback_seed(source, backup, temporary):
 
 def _rebuild_prepared_seed(nup_path, source, backup, temporary, manifest):
     """Build a fresh preparation from the verified originals in the original backup."""
-    from oot_rando.randomizer.artifact import read_artifact
-
     journal_path = _seed_file(backup, 'changes.json')
     installed = json.loads(journal_path.read_bytes())
     original = temporary / 'original'
@@ -1246,8 +1242,6 @@ def _rebuild_prepared_seed(nup_path, source, backup, temporary, manifest):
 
 def prepare_seed_in_place(nup_path, source):
     """Prepare the selected mod. Recover interrupted writes and update old preparations."""
-    from oot_rando.randomizer.artifact import read_artifact
-
     source = Path(source).resolve()
     with _lock_seed(source), TemporaryDirectory(prefix='.map-trigger-', dir=source) as work:
         temporary = Path(work)

@@ -1,3 +1,16 @@
+# Compatibilité OotrR v0.8.7 — 5 décembre 2026
+
+Le scanner, le tracker et la build Windows ciblent OotrR
+`553c00e1b8be2ae47da2d480ddc4ba328934d8c5`. L’import peut placer les
+Skulltulas associés par le catalogue aux acteurs du NUP et reconnaît
+les deux récompenses du marchand de Big Poes. Les cartes v0.8.5 restent
+lisibles. Le suivi conserve les règles historiques selon l’empreinte
+de la seed.
+
+La préparation, l’import et le suivi sur données synthétiques sont
+couverts par les tests locaux décrits dans [Validation](TESTING.md).
+La confirmation en jeu et l’exécution du workflow Windows restent à faire.
+
 # Suivi du déclenchement des checks — 28 novembre 2026
 
 Le dernier diagnostic fourni confirme un signal pour les 1 088 checks

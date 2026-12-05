@@ -81,7 +81,8 @@ EVENT_ACTORS = {
         ('MapIconFacilityAnchor', 'Market_MiniGame_BombchuBowling_FirstTalk'): (
             'npc#Market Bombchu Bowling First Prize', 'npc#Market Bombchu Bowling Second Prize'),
         ('MapIconFacilityAnchor', 'Market_MiniGame_HitTarget_FirstTalk'): 'npc#Market Shooting Gallery Reward',
-        ('MapIconFacilityAnchor', 'HaveTalked_Special.Npc_Hylia_048_BottleShop_Talk_Event5'): 'npc#Market 10 Big Poes',
+        ('MapIconFacilityAnchor', 'HaveTalked_Special.Npc_Hylia_048_BottleShop_Talk_Event5'): (
+            'npc#Market 10 Big Poes', 'npc#Market Big Poes 1st Reward'),
         ('HeartPieceAnchor', 'SubEvent_FindRichard_GetHeartPiece'): 'npc#Market Lost Dog',
         ('Obj_TimeTemple_MasterSword_A_01', None): 'master_sword#ToT Master Sword',
         ('Npc_Hylia_Sheik_Adult', None): ('ap#Sheik at Temple', 'song#Sheik at Temple'),
@@ -233,7 +234,7 @@ def add_native_dungeon_floors(rows, map_parameters):
                     if type(ident) is int and ident >= 0:
                         indexed.setdefault((region, str(ident)), set()).add(number)
     for row in rows:
-        region, sep, suffix = row['id'].partition('#')
+        region, sep, suffix = row.get('spot_id', row['id']).partition('#')
         if sep and row['position'] is not None and region == resource_region(row['resource']):
             first, _, rest = suffix.partition('#')
             actor = rest if first == 'gs' else first
@@ -347,6 +348,67 @@ def placed_check_rows(maps, checks, existing, eligible):
                         and any(fnmatchcase(actor.get('Gyaml', ''), pattern) for pattern in patterns)):
                     yield dict(id=check['id'], name=check['name'], category=check['category'],
                                resource=path, position=position)
+
+
+def catalogue_place_rows(maps, checks, existing):
+    """Fill missing placements from OotrR's catalogue when the local NUP confirms them."""
+    from oot_rando.game.map_places import map_of, position
+
+    positioned = {(row['id'], map_of(row['resource'])) for row in existing if row['position'] is not None}
+    requested = {}
+    for check in checks:
+        places = check.get('places')
+        if not isinstance(places, list):
+            continue
+        for place in places:
+            if not isinstance(place, dict):
+                continue
+            area, name = place.get('area'), place.get('map')
+            if not isinstance(area, str) or area not in REGION_NAMES or not isinstance(name, str):
+                continue
+            key = area, name
+            if (check['id'], key) in positioned:
+                continue
+            try:
+                point = position({'Translate': [place.get(axis) for axis in 'xyz']})
+            except OverflowError:
+                continue
+            if point is not None:
+                requested.setdefault(key, []).append((check, point))
+
+    actors = {}
+    skulltula_actors = CHECK_ACTOR_PATTERNS['full_skulltula', 'gs']
+    for resource, layout in maps.items():
+        key = map_of(resource)
+        if key in requested:
+            actors.setdefault(key, []).extend((point, resource, actor.get('Hash')
+                                               if actor.get('Gyaml') in skulltula_actors else None)
+                                              for actor in layout['root'].get('Actors', ())
+                                              if (point := position(actor)) is not None)
+
+    for key, rows in requested.items():
+        for check, point in rows:
+            ident = check['id']
+            spot = check.get('spot_id')
+            spot_area, _, spot_hash = spot.partition('#gs#') if isinstance(spot, str) else ('', '', '')
+            if spot and (spot_area != key[0] or not spot_hash.isascii() or not spot_hash.isdecimal()):
+                continue
+            candidates = [(actual, resource) for actual, resource, actor_hash in actors.get(key, ())
+                          if not spot or str(actor_hash) == spot_hash]
+            # Upstream records actor places to 3 decimals and event places to 1.
+            for digits in (3, 1):
+                found = {actual: resource for actual, resource in candidates
+                         if tuple(round(axis, digits) for axis in actual) == point}
+                if found:
+                    break
+            if len(found) == 1 and (ident, key) not in positioned:
+                actual, resource = next(iter(found.items()))
+                row = dict(id=ident, name=check['name'], category=check['category'],
+                           resource=resource, position=actual)
+                if spot:
+                    row['spot_id'] = spot
+                positioned.add((ident, key))
+                yield row
 
 
 def event_check_rows(maps, eligible):
