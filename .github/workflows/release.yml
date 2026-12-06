@@ -7,7 +7,7 @@ on:
         required: true
         type: string
       tag:
-        description: Release version, for example v0.1.0
+        description: Tag matching map_oot_rando/VERSION in the packaged build
         required: true
         type: string
       notes:
@@ -47,6 +47,8 @@ jobs:
           gh run download "$BUILD_RUN" --name Map-oot-rando-windows-x64 --dir Map-oot-rando
           test -f Map-oot-rando/Map-oot-rando.exe
           test -f Map-oot-rando/OotrR-LICENSE.txt
+          test -f Map-oot-rando/_internal/map_oot_rando/apply_update.ps1
+          [[ "$(tr -d '\r\n' < Map-oot-rando/_internal/map_oot_rando/VERSION)" == "$RELEASE_TAG" ]]
           archive="Map-oot-rando-$RELEASE_TAG-windows-x64.zip"
           zip -qr "$archive" Map-oot-rando
           unzip -tq "$archive"

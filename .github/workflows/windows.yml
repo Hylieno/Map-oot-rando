@@ -68,6 +68,8 @@ jobs:
           --add-data "map_oot_rando/assets/legacy-ootrr:map_oot_rando/assets/legacy-ootrr"
           --add-data "map_oot_rando/assets/welcome.jpg:map_oot_rando/assets"
           --add-data "map_oot_rando/assets/app-icon.png:map_oot_rando/assets"
+          --add-data "map_oot_rando/VERSION:map_oot_rando"
+          --add-data "map_oot_rando/apply_update.ps1:map_oot_rando"
           --paths . --paths upstream-ootrr/src packaging/launcher.py
       - name: Verify frozen scanner
         if: steps.packaging.outputs.package == 'true'

@@ -36,6 +36,7 @@ from .scene import (BURNT_VILLAGE, CASTLE_COURT, DAMPE_ROUTES, DREAM_BATTLE_VIEW
                     location_view, read_scenes, temple_position, treasure_game_at, view_name)
 from .simulation import Simulation
 from . import theme
+from .update_button import UpdateButton
 from .view import Viewport
 from .welcome import Welcome
 from .world_map import WORLD_PIN_PARENTS, WORLD_PINS, WORLD_SIZE, load_world_map
@@ -286,9 +287,13 @@ class MapApplication:
         self.canvas.bind('<Button-4>', lambda e: self.zoom(1.2, e.x, e.y))
         self.canvas.bind('<Button-5>', lambda e: self.zoom(1 / 1.2, e.x, e.y))
         self.marker_menu = theme.menu(self.canvas)
-        self.footer = ttk.Frame(root, padding=(20, 6))
-        ttk.Label(self.footer, textvariable=self.count, style='Muted.TLabel').pack(side='left')
-        ttk.Label(self.footer, textvariable=self.import_status, style='Muted.TLabel').pack(side='right')
+        self.footer = ttk.Frame(root, padding=(20, 0))
+        self.footer.pack(side='bottom', fill='x', before=self.workspace)
+        self.updates = UpdateButton(self.footer, root, restart=self.close_window,
+                                    import_busy=lambda: self.import_callback is not None)
+        self.updates.pack(side='right', padx=(8, 0), pady=2)
+        ttk.Label(self.footer, textvariable=self.count, style='Muted.TLabel').pack(side='left', pady=6)
+        self.footer_import_status = ttk.Label(self.footer, textvariable=self.import_status, style='Muted.TLabel')
         self.query.trace_add('write', lambda *args: self.render())
         self.document = None
         self.visible = ()
@@ -389,7 +394,7 @@ class MapApplication:
         self.import_button.pack(side='right')
         self.tracking_strip.pack(fill='x', before=self.workspace)
         self.body.pack(fill='both', expand=True)
-        self.footer.pack(side='bottom', fill='x', before=self.workspace)
+        self.footer_import_status.pack(side='right', pady=6)
         self.query.set('')
         self.resource_changed(manual=False)
         self.configure_link()
@@ -686,6 +691,9 @@ class MapApplication:
         return ring, heading
 
     def close_window(self):
+        if self.updates.installing:
+            return
+        self.updates.cancel_check()
         self.tracking_stop.set()
         for callback in (self.atlas_callback, self.world_callback, self.import_callback):
             if callback is not None:

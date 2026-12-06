@@ -29,6 +29,61 @@ class GuiTests(unittest.TestCase):
             self.app.close_window()
             self.assertEqual(self.errors, [])
 
+    def test_manual_update_check_recovers_after_a_connection_error(self):
+        from unittest.mock import patch
+        from map_oot_rando.update_button import LABEL
+
+        button = self.app.updates
+
+        def wait_for_button():
+            def poll():
+                if button.instate(['!disabled']):
+                    self.root.quit()
+                else:
+                    self.root.after(10, poll)
+            timeout = self.root.after(3000, self.root.quit)
+            poll()
+            self.root.mainloop()
+            self.root.after_cancel(timeout)
+            self.assertEqual(button.cget('text'), LABEL)
+            self.assertTrue(button.instate(['!disabled']))
+
+        with (patch('map_oot_rando.updater.check_release', side_effect=[OSError('offline'), None]) as check,
+              patch('map_oot_rando.update_button.messagebox.showwarning') as warning,
+              patch('map_oot_rando.update_button.messagebox.showinfo') as notice):
+            self.assertTrue(button.winfo_ismapped())
+            button.invoke()
+            wait_for_button()
+            self.assertIn('continuer', warning.call_args.args[1])
+            button.invoke()
+            wait_for_button()
+            self.assertIn('à jour', notice.call_args.args[1])
+            self.assertEqual(check.call_count, 2)
+
+    def test_portable_update_download_requires_confirmation(self):
+        from unittest.mock import patch
+        from map_oot_rando.updater import Release
+
+        button = self.app.updates
+        executable = self.profiles_path.with_name('Map-oot-rando.exe')
+        release = Release('v0.10.0', 'https://example.invalid/release.zip', 12, 'f' * 64)
+        stage = self.profiles_path.with_name('staged-update')
+        with (patch('map_oot_rando.updater.portable_executable', return_value=executable),
+              patch('map_oot_rando.update_button.messagebox.askyesno', side_effect=[False, True]),
+              patch('map_oot_rando.updater.prepare_update', return_value=stage) as prepare,
+              patch('map_oot_rando.updater.launch_installer') as install,
+              patch.object(button, 'restart', side_effect=self.root.quit) as restart):
+            button.checked(release, None, manual=False)
+            prepare.assert_not_called()
+            install.assert_not_called()
+            button.checked(release, None, manual=True)
+            timeout = self.root.after(3000, self.root.quit)
+            self.root.mainloop()
+            self.root.after_cancel(timeout)
+            prepare.assert_called_once_with(release, executable)
+            self.assertEqual(install.call_args.args, (stage, executable))
+            restart.assert_called_once()
+
     def test_prepares_skulltula_seed_copy_from_the_map_menu(self):
         from threading import Event
         from unittest.mock import patch
@@ -226,7 +281,7 @@ class GuiTests(unittest.TestCase):
         self.root.update()
         self.assertTrue(app.overview_button.winfo_ismapped())
         self.assertTrue(app.neighbor_menu_button.winfo_ismapped())
-        for widget in (app.import_button, app.track_button, app.stop_track_button, app.live_check):
+        for widget in (app.import_button, app.track_button, app.stop_track_button, app.live_check, app.updates):
             self.assertTrue(widget.winfo_ismapped())
             self.assertGreaterEqual(widget.winfo_width(), widget.winfo_reqwidth())
         available = [region for region in NEIGHBORS[forest] if region in destinations]

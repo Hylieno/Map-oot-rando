@@ -845,3 +845,19 @@ lorsqu’il est présent. Le choix manuel d’une vue suspend ce suivi.
 Le suivi choisit le dernier progress.sav valide dans le dossier sélectionné.
 Le mode mémoire utilise maintenant LiveGameData et TrackerSession d’OotrR,
 avec repli sur la sauvegarde. Le test avec un jeu réellement lancé reste à faire.
+
+## Mises à jour de l’application
+
+- La carte vérifie les releases au démarrage et à la demande depuis le bas
+  de la fenêtre. Elle reste utilisable si GitHub est inaccessible.
+- L’application portable Windows télécharge et vérifie le ZIP après
+  confirmation. Elle redémarre après l’installation et tente de restaurer la
+  version précédente en cas d’échec. Depuis les sources, le dialogue
+  propose d’ouvrir la page des releases.
+- Les tests couvrent le choix de la release, la validation du ZIP, une
+  nouvelle vérification après une erreur et l’installation sur Windows.
+  Le workflow vérifie que le programme empaqueté contient sa version et le
+  script d’installation.
+- La révision OotrR reste `553c00e1b8be2ae47da2d480ddc4ba328934d8c5`. Pour les
+  anciennes versions de la carte, le premier ZIP doté de la mise à jour
+  automatique doit être téléchargé manuellement.

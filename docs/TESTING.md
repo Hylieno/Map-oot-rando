@@ -942,3 +942,17 @@ Les 51 tests et le build portable passent sur
 [Windows CI](https://github.com/Hylieno/Map-oot-rando/actions/runs/45098305166).
 Avec les métadonnées de la seed fournie, les 86 indicateurs ont également été
 vérifiés via une mémoire synthétique au-dessus d’une sauvegarde non collectée.
+
+## Mises à jour de l’application
+
+La suite utilise des réponses GitHub et des ZIP synthétiques pour tester la
+sélection de la release, l’intégrité et les chemins. Dans Tk, elle relance le
+contrôle manuel après un échec réseau. Sous Windows, elle exécute le script
+PowerShell sur des dossiers temporaires et vérifie l’attente de la fermeture,
+le redémarrage, la restauration et la préservation d’une carte enregistrée.
+
+Pour tester le téléchargement réel, ouvrir une version portable dotée de
+l’outil de mise à jour et antérieure à la dernière release stable. Refuser
+la proposition au démarrage, puis accepter via **Rechercher des mises à
+jour**. Vérifier que la carte redémarre depuis le même dossier. Relancer
+hors ligne, fermer l’avertissement et vérifier que la carte reste utilisable.

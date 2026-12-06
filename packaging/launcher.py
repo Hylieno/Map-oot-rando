@@ -35,6 +35,10 @@ if __name__ == '__main__':
         from tkinter import Tk
         from map_oot_rando.gui import COLORS, MapApplication
         from map_oot_rando.save_profiles import SaveProfiles
+        from map_oot_rando.updater import VERSION_FILE, installed_tag, version
+
+        assert version(installed_tag())
+        assert VERSION_FILE.with_name('apply_update.ps1').is_file()
 
         root = Tk()
         callback_errors = []
