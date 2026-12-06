@@ -7,7 +7,7 @@ on:
         required: true
         type: string
       tag:
-          description: Tag matching map_oot_rando/VERSION in the packaged build
+        description: Tag matching map_oot_rando/VERSION in the packaged build
         required: true
         type: string
       notes:
