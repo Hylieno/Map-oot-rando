@@ -16,7 +16,7 @@ LABEL = 'Rechercher des mises à jour'
 
 class UpdateButton(ttk.Button):
     def __init__(self, parent, root, *, restart, import_busy):
-        super().__init__(parent, text=LABEL, command=lambda: self.check(manual=True))
+        super().__init__(parent, text=LABEL, style='Update.TButton', command=lambda: self.check(manual=True))
         self.root = root
         self.restart = restart
         self.import_busy = import_busy
