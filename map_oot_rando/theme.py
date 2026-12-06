@@ -50,6 +50,7 @@ def install(root):
     style.map('Accent.TButton', background=[('disabled', EDGE), ('pressed', '#cfa358'), ('active', '#f3d293')],
               foreground=[('disabled', MUTED), ('!disabled', INK)])
     style.configure('Age.TButton', padding=(11, 3))
+    style.configure('Update.TButton', padding=(11, 3))
     style.configure('Current.Age.TButton', background=SELECTION)
     style.map('Current.Age.TButton', foreground=[('disabled', GOLD)])
     style.configure('TEntry', padding=(7, 5), fieldbackground=FIELD, insertcolor=CREAM)
