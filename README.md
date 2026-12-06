@@ -10,7 +10,7 @@ This guide is in English. Button and menu names are shown as they appear in the 
 
 ## Update the app
 
-The app checks GitHub for a newer stable release at startup. If the check fails, you can keep using the map. Click **Rechercher des mises à jour** (Check for updates) in the header to check again at any time.
+The app checks GitHub for a newer stable release at startup. If the check fails, you can keep using the map. Click **Rechercher des mises à jour** (Check for updates) at the bottom of the window to check again at any time.
 
 In the portable Windows app, accepting an update downloads and verifies the ZIP, then restarts the map to install it in the same folder. The folder must be writable. Keep the extracted bundle together. Versions earlier than v0.2.2 need to be updated once by downloading the current ZIP manually. When running from source, the prompt can open the release page.
 

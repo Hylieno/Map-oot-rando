@@ -154,9 +154,6 @@ class MapApplication:
         self.file_menu.add_separator()
         self.file_menu.add_command(label='Exporter le diagnostic...', command=self.save_diagnostic, state='disabled')
         self.file_menu.add_command(label=PREPARE_SEED_MENU, command=self.choose_trigger_seed)
-        self.updates = UpdateButton(header, root, restart=self.close_window,
-                                    import_busy=lambda: self.import_callback is not None)
-        self.updates.pack(side='right', padx=(8, 0))
         self.import_button = ttk.Button(header, text='Importer mon jeu et ma seed...', style='Accent.TButton',
                                         command=self.choose_seed)
         ttk.Frame(root, style='Divider.TFrame', height=1).pack(fill='x')
@@ -291,8 +288,12 @@ class MapApplication:
         self.canvas.bind('<Button-5>', lambda e: self.zoom(1 / 1.2, e.x, e.y))
         self.marker_menu = theme.menu(self.canvas)
         self.footer = ttk.Frame(root, padding=(20, 6))
+        self.footer.pack(side='bottom', fill='x', before=self.workspace)
+        self.updates = UpdateButton(self.footer, root, restart=self.close_window,
+                                    import_busy=lambda: self.import_callback is not None)
+        self.updates.pack(side='right', padx=(8, 0))
         ttk.Label(self.footer, textvariable=self.count, style='Muted.TLabel').pack(side='left')
-        ttk.Label(self.footer, textvariable=self.import_status, style='Muted.TLabel').pack(side='right')
+        self.footer_import_status = ttk.Label(self.footer, textvariable=self.import_status, style='Muted.TLabel')
         self.query.trace_add('write', lambda *args: self.render())
         self.document = None
         self.visible = ()
@@ -393,7 +394,7 @@ class MapApplication:
         self.import_button.pack(side='right')
         self.tracking_strip.pack(fill='x', before=self.workspace)
         self.body.pack(fill='both', expand=True)
-        self.footer.pack(side='bottom', fill='x', before=self.workspace)
+        self.footer_import_status.pack(side='right')
         self.query.set('')
         self.resource_changed(manual=False)
         self.configure_link()

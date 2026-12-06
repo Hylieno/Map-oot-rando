@@ -848,8 +848,8 @@ avec repli sur la sauvegarde. Le test avec un jeu réellement lancé reste à fa
 
 ## Mises à jour de l’application
 
-- La carte vérifie les releases au démarrage et à la demande depuis son
-  en-tête. Elle reste utilisable si GitHub est inaccessible.
+- La carte vérifie les releases au démarrage et à la demande depuis le bas
+  de la fenêtre. Elle reste utilisable si GitHub est inaccessible.
 - L’application portable Windows télécharge et vérifie le ZIP après
   confirmation. Elle redémarre après l’installation et tente de restaurer la
   version précédente en cas d’échec. Depuis les sources, le dialogue

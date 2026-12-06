@@ -281,7 +281,7 @@ class GuiTests(unittest.TestCase):
         self.root.update()
         self.assertTrue(app.overview_button.winfo_ismapped())
         self.assertTrue(app.neighbor_menu_button.winfo_ismapped())
-        for widget in (app.import_button, app.track_button, app.stop_track_button, app.live_check):
+        for widget in (app.import_button, app.track_button, app.stop_track_button, app.live_check, app.updates):
             self.assertTrue(widget.winfo_ismapped())
             self.assertGreaterEqual(widget.winfo_width(), widget.winfo_reqwidth())
         available = [region for region in NEIGHBORS[forest] if region in destinations]
