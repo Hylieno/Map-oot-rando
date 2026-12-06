@@ -204,3 +204,10 @@ Le profil mémorise le répertoire choisi et suit le fichier lisible le plus
 récent de la seed. Le lecteur mémoire OotrR est proposé en option et reste
 en lecture seule. La carte utilise une sauvegarde correspondante comme
 base et revient au fichier quand la mémoire ne convient pas.
+
+## Mises à jour de la version portable
+
+Conserver le ZIP GitHub et vérifier l’empreinte SHA-256 fournie par l’API.
+Installer dans le dossier extrait après la fermeture de la carte pour que
+Windows libère les fichiers. Le workflow de publication vérifie que la
+version intégrée au ZIP correspond au tag de la release.

@@ -339,3 +339,15 @@ l’arrêt ou au changement de carte. Le lecteur mémoire est activé explicitem
 Le sélecteur classe les progress.sav par date et vérifie le marqueur de seed.
 Il conserve les résultats de validation tant que les fichiers sont inchangés.
 La session OotrR valide de nouveau le fichier et la mémoire avant de publier.
+
+## Mises à jour de l’application
+
+Un thread vérifie la dernière release stable sur GitHub et prépare le ZIP
+Windows. Il valide l’URL, la taille, l’empreinte SHA-256, les chemins de
+l’archive et la version intégrée. Les fichiers sont préparés dans le dossier
+de l’application pour permettre leur déplacement sur le même volume.
+Le processus d’installation attend la fermeture de la carte et sérialise les
+installations dans ce dossier. Il remplace l’exécutable, son environnement
+d’exécution et la documentation distribuée. Il restaure les fichiers
+précédents si le remplacement ou le redémarrage échoue. L’application lit sa
+version depuis le fichier `map_oot_rando/VERSION` intégré au ZIP.

@@ -8,6 +8,12 @@ From the welcome screen, import your game and seed or open a saved map through *
 
 This guide is in English. Button and menu names are shown as they appear in the French desktop app.
 
+## Update the app
+
+The app checks GitHub for a newer stable release at startup. If the check fails, you can keep using the map. Click **Rechercher des mises à jour** (Check for updates) in the header to check again at any time.
+
+In the portable Windows app, accepting an update downloads and verifies the ZIP, then restarts the map to install it in the same folder. The folder must be writable. Keep the extracted bundle together. Versions earlier than v0.2.2 need to be updated once by downloading the current ZIP manually. When running from source, the prompt can open the release page.
+
 ## Test Skulltula tracking
 
 Close the game before preparing a mod for the first time. In **Importer mon jeu et ma seed** (Import my game and seed), select the game's NUP and the `checks.json` in the OotrR folder that contains `romfs`. Select **Activer le suivi des déclenchements dans ce mod** (Enable check-trigger tracking in this mod) to prepare the folder in place. If the mod is already installed, select the `checks.json` in the folder the game uses.
@@ -75,6 +81,8 @@ python -m unittest discover -s tests -v
 Tk tests are skipped when no display is available. Set `MAP_REQUIRE_DISPLAY=1` to require them, as the Windows workflow does.
 
 Development takes place on `dev`. The **Windows portable** workflow runs tests on pull requests that touch code, tests, or build files. It runs the tests and builds the Windows x64 portable app automatically on `main`. A manual run or a pull request whose latest commit ends with `[preview]` also produces a build. Published versions are available under Releases.
+
+Before building a release, set its tag in `map_oot_rando/VERSION`. **Publish Windows release** requires the selected build to contain that version.
 
 [Architecture](docs/ARCHITECTURE.md) · [Progress](docs/PROGRESS.md) · [Decisions](docs/DECISIONS.md) · [Testing](docs/TESTING.md)
 

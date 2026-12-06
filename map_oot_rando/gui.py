@@ -36,6 +36,7 @@ from .scene import (BURNT_VILLAGE, CASTLE_COURT, DAMPE_ROUTES, DREAM_BATTLE_VIEW
                     location_view, read_scenes, temple_position, treasure_game_at, view_name)
 from .simulation import Simulation
 from . import theme
+from .update_button import UpdateButton
 from .view import Viewport
 from .welcome import Welcome
 from .world_map import WORLD_PIN_PARENTS, WORLD_PINS, WORLD_SIZE, load_world_map
@@ -153,6 +154,9 @@ class MapApplication:
         self.file_menu.add_separator()
         self.file_menu.add_command(label='Exporter le diagnostic...', command=self.save_diagnostic, state='disabled')
         self.file_menu.add_command(label=PREPARE_SEED_MENU, command=self.choose_trigger_seed)
+        self.updates = UpdateButton(header, root, restart=self.close_window,
+                                    import_busy=lambda: self.import_callback is not None)
+        self.updates.pack(side='right', padx=(8, 0))
         self.import_button = ttk.Button(header, text='Importer mon jeu et ma seed...', style='Accent.TButton',
                                         command=self.choose_seed)
         ttk.Frame(root, style='Divider.TFrame', height=1).pack(fill='x')
@@ -686,6 +690,9 @@ class MapApplication:
         return ring, heading
 
     def close_window(self):
+        if self.updates.installing:
+            return
+        self.updates.cancel_check()
         self.tracking_stop.set()
         for callback in (self.atlas_callback, self.world_callback, self.import_callback):
             if callback is not None:
