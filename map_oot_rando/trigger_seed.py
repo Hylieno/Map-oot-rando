@@ -269,7 +269,7 @@ def remove_drop_spawn_collection(raw, collection):
     return binary
 
 
-def add_private_pickup_trigger(raw, filename, collection, canonical, flag):
+def add_private_pickup_trigger(raw, filename, collection, canonical, flag, *, collected_on_spawn=False):
     """Record the private item pickup even when the pouch rejects the increase."""
     import ainb
     from oot_rando.patching.ap_mailbox import ainb_to_binary
@@ -305,7 +305,7 @@ def add_private_pickup_trigger(raw, filename, collection, canonical, flag):
                                        for node in (setter, capacity)]}})
     nodes.extend((setter, wrapper))
     entry_index = wrapper['Node Index']
-    if first is None:
+    if first is None and not collected_on_spawn:
         # Minor drops originally wrote collection at spawn and had no
         # first-collection guard in the get event.
         template = next((node for node in nodes if node['Name'] == 'QueryGetNonStructGameDataBool'), None)
@@ -973,9 +973,11 @@ def prepare_trigger_resources(manifest, tracking, read_raw, extra_flags=None):
         pouch_path = pack_path(components['PouchContentRef'])
         pouch = byml_codec.load(pack[pouch_path])
         canonical = record['canonical']
+        collected_on_spawn = kind == 'pickup' and record.get('keep_when_full') is False
         if kind == 'pickup' and is_minor_reward(canonical):
-            root = f'AI/{actor}.root.ainb'
-            pack[root] = remove_drop_spawn_collection(pack[root], collection)
+            if not collected_on_spawn:
+                root = f'AI/{actor}.root.ainb'
+                pack[root] = remove_drop_spawn_collection(pack[root], collection)
             # Short drops skip the get event, so use the same get mode that
             # OotrR already uses for the letter replacement.
             pouch['root'].update(PlayGetEventManyTimes=True, GetType=byml_codec.U32(LARGE_GET_TYPE))
@@ -983,7 +985,8 @@ def prepare_trigger_resources(manifest, tracking, read_raw, extra_flags=None):
         pack[pouch_path] = byml_codec.dump(pouch)
         flag = trigger_flag_name(ident)
         event = f'AI/{filename}.ainb'
-        pack[event] = add_private_pickup_trigger(pack[event], filename, collection, canonical, flag)
+        pack[event] = add_private_pickup_trigger(pack[event], filename, collection, canonical, flag,
+                                                 collected_on_spawn=collected_on_spawn)
         flags[ident] = flag
         resources[path] = build_sarc(pack)
 

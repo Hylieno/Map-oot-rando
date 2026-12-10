@@ -12,7 +12,7 @@ from .metadata import (add_dungeon_rooms, add_native_dungeon_floors, add_surface
 from .model import REGION_NAMES, SURFACE_MIN_Y, UPSTREAM_REVISION, resource_region
 from .scene import extract_scenes
 
-UPSTREAM_SOURCE_TREE = '7372ba83dc0e668b2443e0c0ef407b513eaf2c88'
+UPSTREAM_SOURCE_TREE = 'b8a868d29263713d90ee6ae9caf3753b251da56b'
 
 
 def verify_checkout(directory):

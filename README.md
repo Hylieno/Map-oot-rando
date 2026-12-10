@@ -96,9 +96,9 @@ Use **Carte → Enregistrer la carte…** (Map → Save map) to reopen the resul
 
 ## Export OotrR check coordinates from the command line
 
-Check out OotrR v0.8.7 at revision `553c00e1b8be2ae47da2d480ddc4ba328934d8c5` in a local copy of the OotrR repository. Install its dependencies with `python -m pip install -r /path/to/OotrR/requirements.txt`. [OotrR repository](https://github.com/Mozencaz/OotrR)
+Check out OotrR v0.8.8 at revision `1a01d6051f66ee8805205a39f9d9bca288aa8210` in a local copy of the OotrR repository. Install its dependencies with `python -m pip install -r /path/to/OotrR/requirements.txt`. [OotrR v0.8.8](https://github.com/Mozencaz/OotrR/releases/tag/v0.8.8)
 
-From this repository, run the following commands with the updated local game NUP and the seed's `checks.json`. The tracker supports the logic in OotrR 0.8.0 and 0.8.4 through 0.8.7 seeds.
+From this repository, run the following commands with the updated local game NUP and the seed's `checks.json`. The tracker supports the logic in OotrR 0.8.0 and 0.8.4 through 0.8.8 seeds.
 
 ```sh
 python -m map_oot_rando.export --ootrr "OotrR" --nup "game.nup" --checks "seed/checks.json" --output "kokiri.json"

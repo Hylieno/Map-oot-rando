@@ -43,7 +43,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: Mozencaz/OotrR
-          ref: 553c00e1b8be2ae47da2d480ddc4ba328934d8c5
+          ref: 1a01d6051f66ee8805205a39f9d9bca288aa8210
           path: upstream-ootrr
           persist-credentials: false
       - name: Install scanner dependencies

@@ -1,5 +1,19 @@
 # Validation
 
+## OotrR 0.8.8
+
+Sous Linux, 196 tests de Map-oot-rando passent avec Tkinter et
+OotrR `1a01d60`. Le test PowerShell de mise à jour s’exécute sous Windows.
+Les tests couvrent notamment la restauration des anciennes
+règles, le suivi par sauvegarde et mémoire simulée, la préparation du
+mod et la vérification des coordonnées du catalogue avec un NUP synthétique.
+La sélection de tests OotrR passe aussi, avec 68 réussites et 16 cas ignorés
+faute de NUP. L’export en ligne de commande, l’import depuis l’exécutable
+PyInstaller Linux et l’ouverture de sa carte avec suivi de sauvegarde
+synthétique passent. Le build Linux inclut explicitement les bibliothèques
+Tcl/Tk du système de test. Le portable Windows et la mémoire d’un jeu en cours
+restent à vérifier.
+
 ## OotrR v0.8.7
 
 Les 190 tests de Map-oot-rando passent sous Linux avec Tk sur un écran

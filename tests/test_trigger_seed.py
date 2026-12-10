@@ -659,6 +659,15 @@ class TriggerSeedTests(unittest.TestCase):
         setter = nodes[wrapper['Plugs']['Child'][0]['Node Index']]
         self.assertEqual(setter['Parameters']['Inputs']['String'][0]['Default Value'], trigger_flag_name(tree))
 
+        tracking['repeatables'][0]['keep_when_full'] = False
+        resources, triggers = prepare_trigger_resources({'files': dict.fromkeys(raw)}, tracking, raw.__getitem__)
+        pack = sarc(resources[pack_path])
+        self.assertEqual(pack[root], drop)
+        nodes = ainb.AINB.from_binary(pack[member]).as_dict()['Nodes']
+        wrapper = nodes[nodes[0]['Plugs']['Child'][0]['Node Index']]
+        setter = nodes[wrapper['Plugs']['Child'][0]['Node Index']]
+        self.assertEqual(setter['Parameters']['Inputs']['String'][0]['Default Value'], trigger_flag_name(tree))
+
         chart = parse_flow(resources[event_path]).flowchart
         first = chart.entry_points[0].main_event.v
         self.assertEqual(first.name, 'EventReward')
