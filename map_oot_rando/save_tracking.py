@@ -17,7 +17,8 @@ from .trigger_seed import event_collection_hooks, trigger_flag_name
 
 LEGACY_WORLD_FINGERPRINT = '9320b6448b1fb4af4bce35da746e3b593e4dd2c460ac1169d511723a312101e5'
 OOTRR_085_WORLD_FINGERPRINT = '69aeb96ae9130caa7c62334be1b5b5286d031e2e12039e82022e28784ad61cb8'
-LEGACY_REMAKE = Path(__file__).with_name('assets') / 'legacy-ootrr' / 'remake.json'
+OOTRR_087_WORLD_FINGERPRINT = 'bf71c161d9c5f44de6a9cc8bbe774df596f6d97de02a6beb5348d050880f6e9d'
+LEGACY_WORLDS = Path(__file__).with_name('assets') / 'legacy-ootrr'
 BREAKABLE_SOURCES = {
     'beehives': ('Obj_Kokiri_Beehive_',),
     'bushes': ('Obj_Plant_Grass_',),
@@ -25,6 +26,27 @@ BREAKABLE_SOURCES = {
     'pots': ('Obj_Pot_',),
     'rocks': ('Obj_BrokenRock_', 'Obj_LiftRock_'),
 }
+
+
+def restore_legacy_world(world, fingerprint):
+    # Restore the previous tables on this session's private World. The save
+    # metadata fingerprint verifies the reconstructed tables before use.
+    path = LEGACY_WORLDS / 'restore-0.8.7.json'
+    tables = {'helpers': world.helpers, 'regions': {row['region_name']: row for row in world.regions},
+              'remake': world.remake}
+    for keys, previous in json.loads(path.read_text(encoding='utf-8')):
+        section = tables
+        for key in keys[:-1]:
+            section = section[key]
+        if previous is None:
+            section.pop(keys[-1], None)
+        else:
+            section[keys[-1]] = previous
+    if fingerprint != OOTRR_087_WORLD_FINGERPRINT:
+        world.remake = json.loads((LEGACY_WORLDS / 'remake.json').read_text(encoding='utf-8'))
+    if fingerprint == LEGACY_WORLD_FINGERPRINT:
+        world.remake['exit_rules'].pop('Kakariko Village -> Kak Impas Ledge', None)
+        world.remake['events'].pop('GC Woods Warp', None)
 
 
 @dataclass
@@ -261,7 +283,8 @@ class SaveConnection:
             def _get_logic(self):
                 fingerprint = (self.metadata or {}).get('logic_world_sha256')
                 if (self._logic is not None or self._logic_error
-                        or fingerprint not in (LEGACY_WORLD_FINGERPRINT, OOTRR_085_WORLD_FINGERPRINT)
+                        or fingerprint not in (LEGACY_WORLD_FINGERPRINT, OOTRR_085_WORLD_FINGERPRINT,
+                                               OOTRR_087_WORLD_FINGERPRINT)
                         or not (graph := self.metadata.get('logic'))):
                     return super()._get_logic()
                 from oot_rando.logic.rules import Logic
@@ -269,12 +292,7 @@ class SaveConnection:
 
                 try:
                     world = World()
-                    # The base tables are shared. The older releases differ
-                    # in the remake tables and, for 0.8.0, these two rules.
-                    world.remake = json.loads(LEGACY_REMAKE.read_text(encoding='utf-8'))
-                    if fingerprint == LEGACY_WORLD_FINGERPRINT:
-                        world.remake['exit_rules'].pop('Kakariko Village -> Kak Impas Ledge', None)
-                        world.remake['events'].pop('GC Woods Warp', None)
+                    restore_legacy_world(world, fingerprint)
                     if world.fingerprint() != fingerprint:
                         return super()._get_logic()
                     exits = {(a, b): set(items) for a, b, items in graph['exits']}
@@ -291,6 +309,8 @@ class SaveConnection:
                                                      argdefs=initialize.__defaults__)
                     logic = Logic.__new__(Logic)
                     initialize_legacy(logic, world, graph['settings'], exits, graph['locations'])
+                    # The old evaluator required the actual Scarecrow Song in soul guards.
+                    logic.waived = frozenset()
                     logic.virtual = graph['virtual']
                     self._fixed = self.fixed_items(world, logic)
                     self._earned = self.earned_items(world, self._fixed)
@@ -320,7 +340,10 @@ class SaveConnection:
             raise ValueError('Ce dossier de seed ne correspond pas à la carte.')
         if not self.session.metadata or not self.session.metadata.get('seed_marker'):
             raise ValueError('Cette seed OotrR ne contient pas de marqueur de suivi.')
-        self.session.signals = collection_signals(self.session.metadata, {row['id'] for row in self.session.checks})
+        # A minor reward appearing on the ground is not proof of pickup.
+        self.session.check_off_saved = False
+        check_ids = {row['id'] for row in self.session.checks}
+        self.session.signals = collection_signals(self.session.metadata, check_ids)
         self.session.spawn_flag_hashes = set(self.session.signals.spawn_collections.values())
         self.session.action_checks = chest_opening_checks(self.session.metadata, self.session.manifest)
         self.ids = tuple(store.states)

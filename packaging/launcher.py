@@ -14,11 +14,17 @@ if __name__ == '__main__':
         import evfl  # Include support for event parsing in the frozen build.
         from oot_rando.game.check_names import entry_label
         from oot_rando.logic.world import World
-        from oot_rando.tracker.auto_tracker import TrackerSession
         from oot_rando.tracker.check_twins import Twins
-        from map_oot_rando.save_tracking import LEGACY_REMAKE
-        assert World().fingerprint()
-        assert LEGACY_REMAKE.is_file() and Twins().names
+        from map_oot_rando.save_tracking import (
+            OOTRR_085_WORLD_FINGERPRINT, OOTRR_087_WORLD_FINGERPRINT, restore_legacy_world,
+        )
+        from map_oot_rando.updater import VERSION_FILE, installed_tag, version
+        assert Twins().names and version(installed_tag())
+        assert VERSION_FILE.with_name('apply_update.ps1').is_file()
+        for fingerprint in (OOTRR_085_WORLD_FINGERPRINT, OOTRR_087_WORLD_FINGERPRINT):
+            old_world = World()
+            restore_legacy_world(old_world, fingerprint)
+            assert old_world.fingerprint() == fingerprint
         assert entry_label({'variants': [{'label': 'KF_midos_house_chest_1'}]}) == 'KF Mido House Chest 1'
         document = import_seed(Path(sys.argv[2]), Path(sys.argv[3]))
         checks = [(row.id, row.position, location_view(row)) for row in load_metadata(document)]

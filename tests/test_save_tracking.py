@@ -8,8 +8,8 @@ import tempfile
 import unittest
 
 from map_oot_rando.save_tracking import (
-    LEGACY_WORLD_FINGERPRINT, OOTRR_085_WORLD_FINGERPRINT, SaveConnection, apply_save_update,
-    collection_diagnostic, kakariko_variant,
+    LEGACY_WORLD_FINGERPRINT, OOTRR_085_WORLD_FINGERPRINT, OOTRR_087_WORLD_FINGERPRINT,
+    SaveConnection, apply_save_update, collection_diagnostic, kakariko_variant,
 )
 from map_oot_rando.state import StateStore
 
@@ -306,11 +306,15 @@ class SaveTrackingTests(unittest.TestCase):
 
         ident = 'ap#KF Kokiri Sword Chest'
         runtime_fingerprint = World().fingerprint()
-        for fingerprint in (LEGACY_WORLD_FINGERPRINT, OOTRR_085_WORLD_FINGERPRINT, runtime_fingerprint):
+        for fingerprint, generator in ((LEGACY_WORLD_FINGERPRINT, '0.12.8'),
+                                       (OOTRR_085_WORLD_FINGERPRINT, '0.12.23'),
+                                       (OOTRR_087_WORLD_FINGERPRINT, '0.12.26'),
+                                       (runtime_fingerprint, None)):
             with self.subTest(fingerprint=fingerprint), tempfile.TemporaryDirectory() as directory:
                 folder = Path(directory)
                 save = folder / 'progress.sav'
-                store = StateStore(write_seed(folder, world_fingerprint=fingerprint, app_version='0.8.99'), [ident])
+                store = StateStore(write_seed(folder, world_fingerprint=fingerprint,
+                                              generator_version=generator, app_version='0.8.99'), [ident])
                 write_save(save)
                 session = SaveConnection(folder, save, store, manual_dir=folder / 'manual')
                 self.assertEqual(session.refresh().states[ident], 'blocked')
@@ -352,6 +356,25 @@ class SaveTrackingTests(unittest.TestCase):
                 (folder / 'romfs' / 'fixture').write_bytes(b'modified')
                 with self.assertRaisesRegex(ValueError, 'Modified or incomplete resource'):
                     read_artifact(folder)
+
+    def test_seen_reward_flag_keeps_an_unclaimed_drop_open(self):
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            save = folder / 'progress.sav'
+            store = StateStore(write_seed(folder), ['test'])
+            tracking_path, manifest_path = folder / 'tracking.json', folder / 'manifest.json'
+            tracking = json.loads(tracking_path.read_bytes())
+            tracking['checks']['test']['seen'] = {'type': 'bool', 'hash': '102'}
+            payload = json.dumps(tracking).encode()
+            manifest = json.loads(manifest_path.read_bytes())
+            manifest['tracking']['sha256'] = hashlib.sha256(payload).hexdigest()
+            tracking_path.write_bytes(payload)
+            manifest_path.write_text(json.dumps(manifest), encoding='utf-8')
+            write_save(save, flags=(102,))
+            connection = SaveConnection(folder, save, store, manual_dir=folder / 'manual')
+            self.assertFalse(connection.refresh().rows['test']['completed'])
+            write_save(save, flags=(102,), collected=True)
+            self.assertTrue(connection.refresh().rows['test']['completed'])
 
     def test_legacy_seed_keeps_the_original_approach_to_impas_house(self):
         from oot_rando.logic.world import World

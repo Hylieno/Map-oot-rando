@@ -1,3 +1,20 @@
+# Compatibilité OotrR 0.8.8 — 10 décembre 2026
+
+Le moteur embarqué et le build Windows ciblent OotrR 0.8.8 (`1a01d60`).
+La carte utilise les positions du nouveau catalogue lorsqu’elles correspondent
+aux acteurs du NUP local et que le scan ne localise pas déjà le check. La
+préparation conserve le comportement choisi par la seed pour les
+consommables. Le suivi distingue leur apparition de leur ramassage.
+
+Les cartes exportées sous 0.8.5 et 0.8.7 restent lisibles. Le suivi des
+seeds 0.8.0 et 0.8.4 à 0.8.7 vérifie l’empreinte de leurs règles avant
+de les appliquer. Les données de restauration sont diffusées sous licence
+MIT dans `map_oot_rando/assets/legacy-ootrr`.
+
+Les vérifications ont été faites sous Linux avec le moteur 0.8.8. La
+validation du portable Windows et l’essai d’une seed complète en jeu
+restent à faire.
+
 # Compatibilité OotrR v0.8.7 — 5 décembre 2026
 
 Le scanner, le tracker et la build Windows ciblent OotrR

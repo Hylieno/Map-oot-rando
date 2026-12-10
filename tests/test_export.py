@@ -426,6 +426,25 @@ class ExportTests(unittest.TestCase):
         self.assertEqual(len({row.resource for row in matches}), 1)
         self.assertEqual([row.project() for row in matches], [(1, 3), (10, 30)])
 
+    @unittest.skipUnless(find_spec('oot_rando') and find_spec('ainb'), 'OotrR scanner dependencies unavailable')
+    def test_import_uses_catalogue_places_verified_by_the_local_nup(self):
+        fixture = Path(__file__).resolve().parents[1] / 'packaging' / 'import_fixture.py'
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            run_path(str(fixture))['write_fixture'](folder)
+            checks = folder / 'checks.json'
+            catalogue = json.loads(checks.read_bytes())
+            place = dict(map='KokiriForest_Child', area='KokiriForest', age='child', x=18, y=107, z=-7.5)
+            for name, point in [('Matched event', place), ('Unverified event', dict(place, x=42))]:
+                catalogue['checks'].append(dict(id='npc#' + name, name=name, category='full_npc',
+                                                zone='KokiriForest', places=[point]))
+            checks.write_text(json.dumps(catalogue), encoding='utf-8')
+            document = import_seed(folder / 'synthetic.nup', checks)
+            rows = {row.id: row for row in load_metadata(document)}
+            self.assertEqual(rows['npc#Matched event'].position, (18, 107, -7.5))
+            self.assertIn('_Child_Static.', rows['npc#Matched event'].resource)
+            self.assertIsNone(rows['npc#Unverified event'].position)
+
     def test_shared_check_has_one_id_and_two_separate_region_frames(self):
         ident = 'LostWood#456'
         groups = {ident: [
